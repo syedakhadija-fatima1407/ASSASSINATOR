@@ -8,25 +8,72 @@ const WORLD_WIDTH = WORLD_COLS * TILE;
 const WORLD_HEIGHT = WORLD_ROWS * TILE;
 
 
-// ASSASSINATOR PLAYER SPRITE
+// ===============================
+// ASSASSINATOR AUDIO SYSTEM
+// ===============================
+
+const backgroundMusic = new Audio("assets/audio/background.wav");
+backgroundMusic.loop = true;
+backgroundMusic.volume = 0.35;
+backgroundMusic.preload = "auto";
+
+const gunshotSound = new Audio("assets/audio/gunshot.wav");
+gunshotSound.volume = 0.75;
+gunshotSound.preload = "auto";
+
+let audioStarted = false;
+
+function startGameAudio() {
+  if (audioStarted) return;
+
+  audioStarted = true;
+
+  backgroundMusic.play().catch(error => {
+    console.log("Background music could not start:", error);
+  });
+
+  window.removeEventListener("pointerdown", startGameAudio);
+  window.removeEventListener("keydown", startGameAudio);
+}
+
+window.addEventListener("pointerdown", startGameAudio);
+window.addEventListener("keydown", startGameAudio);
+
+
+// ASSASSINATOR DIRECTIONAL SPRITE
 const playerSprite = new Image();
 
-playerSprite.src = "assets/assassinator_player_walk_transparent.png";
+playerSprite.src = "assets/assassinator_directional.png";
 
 let playerSpriteLoaded = false;
 
 playerSprite.onload = () => {
   playerSpriteLoaded = true;
-  console.log("ASSASSINATOR player sprite loaded!");
+  console.log("ASSASSINATOR directional sprite loaded!");
 };
 
 playerSprite.onerror = () => {
-  console.error("Could not load ASSASSINATOR player sprite.");
+  console.error("Could not load directional player sprite.");
 };
-
 
 let screenWidth = innerWidth;
 let screenHeight = innerHeight;
+
+// ASSASSINATOR GUARD WALK SPRITE
+const guardSprite = new Image();
+
+guardSprite.src = "assets/assassinator_guard_walk_6x4_final.png";
+
+let guardSpriteLoaded = false;
+
+guardSprite.onload = () => {
+  guardSpriteLoaded = true;
+  console.log("ASSASSINATOR guard sprite loaded!");
+};
+
+guardSprite.onerror = () => {
+  console.error("Could not load guard sprite.");
+};
 
 function resizeCanvas() {
   const dpr = devicePixelRatio || 1;
@@ -54,118 +101,439 @@ for (let y = 0; y < WORLD_ROWS; y++) {
 }
 
 
-const obstacles = [
-  // =====================================
-  // CONCRETE — INDICES 0 TO 46
-  // =====================================
+let obstacles = [];
 
-  // Row 2
-  [3, 2, 1, 1],
-  [8, 2, 1, 1],
-
-  // Row 3
-  [2, 3, 1, 1],
-  [3, 3, 1, 1],
-  [8, 3, 1, 1],
-
-  // Row 4
-  [2, 4, 1, 1],
-  [5, 4, 1, 1],
-  [8, 4, 1, 1],
-
-  // Row 5
-  [2, 5, 1, 1],
-  [5, 5, 1, 1],
-  [7, 5, 1, 1],
-  [8, 5, 1, 1],
-
-  // Row 6
-  [5, 6, 1, 1],
-  [8, 6, 1, 1],
-  [9, 6, 1, 1],
-  [10, 6, 1, 1],
-
-  // Row 7
-  [3, 7, 1, 1],
-  [4, 7, 1, 1],
-  [9, 7, 1, 1],
-
-  // Row 9
-  [2, 9, 1, 1],
-  [3, 9, 1, 1],
-  [4, 9, 1, 1],
-
-  // Row 10
-  [2, 10, 1, 1],
-  [6, 10, 1, 1],
-
-  // Row 11
-  [2, 11, 1, 1],
-  [5, 11, 1, 1],
-  [6, 11, 1, 1],
-  [7, 11, 1, 1],
-  [9, 11, 1, 1],
-  [10, 11, 1, 1],
-
-  // Row 12
-  [3, 12, 1, 1],
-  [4, 12, 1, 1],
-  [5, 12, 1, 1],
-
-  // Row 13
-  [2, 13, 1, 1],
-  [8, 13, 1, 1],
-
-  // Row 14
-  [2, 14, 1, 1],
-  [5, 14, 1, 1],
-  [6, 14, 1, 1],
-  [7, 14, 1, 1],
-  [8, 14, 1, 1],
-
-  // Row 15
-  [2, 15, 1, 1],
-  [3, 15, 1, 1],
-  [5, 15, 1, 1],
-  [8, 15, 1, 1],
-
-  // Row 16
-  [2, 16, 1, 1],
-  [5, 16, 1, 1],
-  [8, 16, 1, 1],
-
-// WOODEN CRATES — INDICES 47 TO 53
-
-[5, 7, 1, 1],
-[5, 2, 1, 1],
-[5, 3, 1, 1],
-[11, 10, 1, 8], // Eight boundary crates
-[3, 16, 1, 1],  // Existing lower-left junction crate
-[2, 12, 1, 1],  // Wooden crate at concrete junction
-[4, 11, 1, 1],  // Additional middle-left wooden crate
-
-// BLUE CARGO — INDEX 54 ONWARD
-
-[11, 1, 1, 3],
-[10, 1, 1, 1],
-[9, 10, 2, 1],
-[9, 14, 1, 3],
-[9, 4, 1, 2],
-[7, 7, 2, 1],
-[7, 16, 1, 1],
-[8, 16, 1, 1],
-[1, 1, 2, 2], // Top-left 2×2 deep teal-blue cargo container
-];
+let concreteCount = 0;
+let woodenCount = 0;
+let cargoCount = 0;
 
 
+// Generate a different but repeatable maze for each level.
 
-// Add every obstacle to the collision map.
-for (const [x, y, w, h] of obstacles) {
-  for (let row = y; row < y + h; row++) {
-    for (let col = x; col < x + w; col++) {
-      map[row][col] = 1;
+
+function generateLevelLayout(level) {
+
+  const layouts = {
+
+    // LEVEL 1 - Original layout
+    1: [
+      "XXXXXXXXXXXXX",
+      "X.WCC...CCCCX",
+      "X.....W....CX",
+      "XCCC.WW...BBX",
+      "X.......CCCCX",
+      "XC.C.CB.....X",
+      "X..C.BB.CB..X",
+      "X.CC....CCC.X",
+      "X.....B.C...X",
+      "X..C.BC.C.B.X",
+      "XB.C.BB.C...X",
+      "XCCC....CCCCX",
+      "XWW........WX",
+      "X.....BB....X",
+      "X.CC.CCBCC..X",
+      "X.CC.CC.CC..X",
+      "X..W........X",
+      "X.....P.....X",
+      "XXXXXXXXXXXXX"
+    ],
+
+    // LEVEL 2 - Original layout
+    2: [
+      "XXXXXXXXXXXXX",
+      "X..CW....C.BX",
+      "XB.WW.C.....X",
+      "XB.....B.C..X",
+      "XB.WW..B.CB.X",
+      "X..WC....CC.X",
+      "X......W....X",
+      "X..BB..W....X",
+      "X.CCB.WW....X",
+      "X.CCB...CCCCX",
+      "X.......C...X",
+      "XC..B...CB..X",
+      "X..WWW..CBB.X",
+      "X.CCCCC.C...X",
+      "X...WWW.....X",
+      "X.C.C.C.C.BBX",
+      "X..........BX",
+      "XWW...PBB..WX",
+      "XXXXXXXXXXXXX"
+    ],
+
+    // LEVEL 3 - New symbol system
+    
+    3: [
+      "XXXXXXXXXXXXX",
+      "XBDDD......RX",
+      "X..D..WWB.WRX",
+      "X.....RRD..WX",
+      "X.DDD..DD...X",
+      "X.WRD.....B.X",
+      "X..RD.BBDDD.X",
+      "X.....GGD...X",
+      "XRC.C..BD.CWX",
+      "XRW.......RRX",
+      "X....BB.....X",
+      "X.D.DDDDD.D.X",
+      "X.D.WWDR..D.X",
+      "X....WDR....X",
+      "XRD...D..BD.X",
+      "XRD.C.D.CBD.X",
+      "XR..B...BB..X",
+      "XRW...P....WX",
+      "XXXXXXXXXXXXX"
+    ],
+
+
+    // LEVEL 4 - New symbol system
+    4: [
+     "XXXXXXXXXXXXX",
+     "XDDDDDDDDDDDX",
+     "XD..DW......X",
+     "XD.GD...RR..X",
+     "XD.GD.C.WC.BX",
+     "X.......WW.GX",
+     "X..D.DB....GX",
+     "X..D.D....DDX",
+     "X.GD.D....DDX",
+     "X.GD.DG.....X",
+     "X..D.DG.RR..X",
+     "X.......CW..X",
+     "X.RDDD.....WX",
+     "X.RDDD.C.WWWX",
+     "X..DDD...RDDX",
+     "X......C.RDDX",
+     "XR.DD....WRRX",
+     "XR.DDBP...RRX",
+     "XXXXXXXXXXXXX"
+    ],
+
+    // LEVEL 5 - New symbol system
+    5: [
+     "XXXXXXXXXXXXX",
+     "X....RR.....X",
+     "X.RR..W.CG..X",
+     "X..GG...RG..X",
+     "X.DDDD.GRB.WX",
+     "X.DB...GC..WX",
+     "X.D.........X",
+     "X....D..GG..X",
+     "X..DDDB..C.WX",
+     "X...GGW....BX",
+     "XG..........X",
+     "XGC.C.DDDD..X",
+     "XBB.....BD.BX",
+     "XB...BD....BX",
+     "X...GGDB.D..X",
+     "X.C.CBDDDD..X",
+     "X..........RX",
+     "XB.GG.P..C.RX",
+     "XXXXXXXXXXXXX"
+    ],
+
+    // LEVEL 6 - New symbol system
+    6: [
+     "XXXXXXXXXXXXX",
+     "X...........X",
+     "X.DDD..W..D.X",
+     "X..D...DDDD.X",
+     "X.BDGG.RR...X",
+     "X..........WX",
+     "X.DDDD.C.WCWX",
+     "X.DW.D...WRRX",
+     "X....D......X",
+     "X.DDDD.DD.D.X",
+     "X......D..D.X",
+     "X...RRWD.WD.X",
+     "X.DDDDRDDDD.X",
+     "X.D..DR.....X",
+     "X.DW.....RR.X",
+     "X.DDDD.C.WC.X",
+     "X...........X",
+     "XWB.C.P.C.RRX",
+     "XXXXXXXXXXXXX"
+   ],
+
+   // LEVEL 7 - New symbol system  
+   7: [
+     "XXXXXXXXXXXXX",
+     "X....DDD...WX",
+     "XW.W..D..W..X",
+     "XR.DD...WRR.X",
+     "XR.DDR..WW..X",
+     "X....R......X",
+     "X......DDDW.X",
+     "X.GB........X",
+     "X.GDD.W.DDD.X",
+     "X..DD..RD...X",
+     "XR.DD..RDB..X",
+     "XR.....BDGB.X",
+     "X...RR..DG..X",
+     "X.DDDDD.D...X",
+     "X...WWW.....X",
+     "X.C.C.C.C...X",
+     "X..........WX",
+     "XRR...PWW..WX",
+     "XXXXXXXXXXXXX"
+   ],
+    
+   // LEVEL 8 - New symbol system
+   8: [
+     "XXXXXXXXXXXXX",
+     "X...D.....GGX",
+     "X.B.DG..D.C.X",
+     "XDD.DG..D...X",
+     "X......BDGC.X",
+     "X.C.C..BDG..X",
+     "X.RRW..BDB..X",
+     "XDDDDD..DBC.X",
+     "X........BB.X",
+     "X.BBGG......X",
+     "XCBDDDDDD.DDX",
+     "X....RRW...DX",
+     "XC.D......WDX",
+     "X..D....RRWDX",
+     "XC.DDD.DDDDDX",
+     "XG...D.D..GGX",
+     "XG.C........X",
+     "XBGG..P..WRRX",
+     "XXXXXXXXXXXXX"
+   ],
+
+   // LEVEL 9 -  New symbol system
+    9: [
+     "XXXXXXXXXXXXX",
+     "X..DDDDDD...X",
+     "X..DDDDDD.W.X",
+     "XR..GGBB..W.X",
+     "XR..........X",
+     "XD.DD..RR..DX",
+     "XDWDD..WDD.DX",
+     "XDWDD...DD.DX",
+     "XRR.....DD.BX",
+     "X...WW.....BX",
+     "X..DDW..DD.BX",
+     "X..DD..BDD..X",
+     "X......BB...X",
+     "XW..........X",
+     "XD..DDDDD..DX",
+     "XD..DDDDD.RDX",
+     "X.........RGX",
+     "X.GGB.P....GX",
+     "XXXXXXXXXXXXX"
+   ],
+
+   // LEVEL 10 - New symbol system
+    10: [
+     "XXXXXXXXXXXXX",
+     "X...DD......X",
+     "X.C.DD...BC.X",
+     "X...........X",
+     "XG.DDDDDDD..X",
+     "XG.DD......WX",
+     "X..DD.DDDD.RX",
+     "XW....DDDD.RX",
+     "XR.DDDD.....X",
+     "XR.DDDD.DD..X",
+     "X.....D.DD.GX",
+     "X..DD.D.DD.GX",
+     "XR.DD.D....BX",
+     "XR.DD.DDDD..X",
+     "XW.DD.DDDD..X",
+     "X......GG...X",
+     "X..........WX",
+     "XRRW..P...RRX",
+     "XXXXXXXXXXXXX"
+    ],
+
+  
+
+
+
+  };
+
+  const layout = layouts[level] || layouts[1];
+
+  const concrete = [];
+  const concreteWalls = [];
+  const wooden = [];
+  const woodenFormations = [];
+  const cargo = [];
+  const cargoFormations = [];
+
+  const errors = [];
+
+  // Validate the grid dimensions and symbols.
+  for (let y = 0; y < layout.length; y++) {
+
+    if (layout[y].length !== WORLD_COLS) {
+      errors.push(`Row ${y + 1} has an incorrect width.`);
+      continue;
+    }
+
+    for (let x = 0; x < layout[y].length; x++) {
+
+      const symbol = layout[y][x];
+
+      if (!"X.CDWRBGP".includes(symbol)) {
+        errors.push(
+          `Unknown symbol '${symbol}' at row ${y + 1}, column ${x + 1}.`
+        );
+      }
     }
   }
+
+  // Find pairs of R or G.
+  function collectPairs(symbol) {
+
+    const used = new Set();
+    const formations = [];
+
+    // Check horizontal pairs first.
+    for (let y = 0; y < layout.length; y++) {
+      for (let x = 0; x < WORLD_COLS - 1; x++) {
+
+        const key1 = `${x},${y}`;
+        const key2 = `${x + 1},${y}`;
+
+        if (
+          layout[y][x] === symbol &&
+          layout[y][x + 1] === symbol &&
+          !used.has(key1) &&
+          !used.has(key2)
+        ) {
+
+          formations.push([x, y, 2, 1]);
+
+          used.add(key1);
+          used.add(key2);
+        }
+      }
+    }
+
+    // Check remaining vertical pairs.
+    for (let y = 0; y < layout.length - 1; y++) {
+      for (let x = 0; x < WORLD_COLS; x++) {
+
+        const key1 = `${x},${y}`;
+        const key2 = `${x},${y + 1}`;
+
+        if (
+          layout[y][x] === symbol &&
+          layout[y + 1][x] === symbol &&
+          !used.has(key1) &&
+          !used.has(key2)
+        ) {
+
+          formations.push([x, y, 1, 2]);
+
+          used.add(key1);
+          used.add(key2);
+        }
+      }
+    }
+
+    // Report every unmatched symbol.
+    for (let y = 0; y < layout.length; y++) {
+      for (let x = 0; x < WORLD_COLS; x++) {
+
+        if (
+          layout[y][x] === symbol &&
+          !used.has(`${x},${y}`)
+        ) {
+          errors.push(
+            `Unmatched ${symbol} at row ${y + 1}, column ${x + 1}.`
+          );
+        }
+      }
+    }
+
+    return formations;
+  }
+
+  const woodenFormationsFound = collectPairs("R");
+  const cargoFormationsFound = collectPairs("G");
+
+  // Stop generation if the layout contains errors.
+  if (errors.length > 0) {
+
+    console.error("ASSASSINATOR layout errors:", errors);
+
+    alert(
+      `LEVEL ${level} LAYOUT ERROR:\n\n` +
+      errors.join("\n")
+    );
+
+    return false;
+  }
+
+  // Read all independent objects and concrete wall tiles.
+  for (let y = 0; y < layout.length; y++) {
+    for (let x = 0; x < WORLD_COLS; x++) {
+
+      const symbol = layout[y][x];
+
+      if (symbol === "C") {
+        concrete.push([x, y, 1, 1]);
+      }
+
+      else if (symbol === "D") {
+        concreteWalls.push([x, y, 1, 1]);
+      }
+
+      else if (symbol === "W") {
+        wooden.push([x, y, 1, 1]);
+      }
+
+      else if (symbol === "B") {
+        cargo.push([x, y, 1, 1]);
+      }
+    }
+  }
+
+  // Build the complete obstacle list.
+  obstacles = [
+    ...concrete,
+    ...concreteWalls,
+    ...wooden,
+    ...woodenFormationsFound,
+    ...cargo,
+    ...cargoFormationsFound
+  ];
+
+  // Keep category information for the drawing system.
+  obstacles.concreteIndependent = concrete;
+  obstacles.concreteWalls = concreteWalls;
+  obstacles.woodenIndividuals = wooden;
+  obstacles.woodenFormations = woodenFormationsFound;
+  obstacles.cargoIndividuals = cargo;
+  obstacles.cargoFormations = cargoFormationsFound;
+
+  concreteCount = concrete.length + concreteWalls.length;
+  woodenCount = wooden.length + woodenFormationsFound.length;
+  cargoCount = cargo.length + cargoFormationsFound.length;
+
+  // Clear the previous collision map.
+  for (let y = 0; y < WORLD_ROWS; y++) {
+    for (let x = 0; x < WORLD_COLS; x++) {
+      map[y][x] = 0;
+    }
+  }
+
+  // Mark solid objects and boundary walls.
+  for (let y = 0; y < layout.length; y++) {
+    for (let x = 0; x < WORLD_COLS; x++) {
+
+      const symbol = layout[y][x];
+
+      if ("XCDWBRG".includes(symbol)) {
+        map[y][x] = 1;
+      }
+    }
+  }
+
+  return true;
 }
 
 
@@ -190,6 +558,16 @@ let chaseStartTile = "";
 let chaseGoalTile = "";
 let eliminated = 0;
 let lastTime = 0;
+// MENU AND GAME STATE
+let gameStarted = false;
+let gamePaused = false;
+let currentLevel = 1;
+// Mission progression.
+let highestUnlockedLevel = Number(
+  localStorage.getItem("assassinatorUnlockedLevel") || 1
+);
+
+highestUnlockedLevel = Math.max(1, Math.min(10, highestUnlockedLevel));
 let message = "";
 let messageTime = 0;
 
@@ -253,7 +631,7 @@ function angleDifference(a, b) {
 }
 
 // A* pathfinding.
-function findPath(start, goal, safe = false) {
+function findPath(start, goal, safe = false, avoidGuards = false, movingGuard = null) {
   const key = (x,y) => `${x},${y}`;
   const startKey = key(start.x,start.y);
   const goalKey = key(goal.x,goal.y);
@@ -302,6 +680,19 @@ function findPath(start, goal, safe = false) {
       const nx = current.x+dx;
       const ny = current.y+dy;
       if (!isWalkable(nx,ny)) continue;
+      // Treat other guards as temporary obstacles during patrol.
+     if (avoidGuards) {
+      const occupied = guards.some(other => {
+     if (other === movingGuard || other.dead) return false;
+
+      return (
+      Math.floor(other.x / TILE) === nx &&
+      Math.floor(other.y / TILE) === ny
+    );
+  });
+
+  if (occupied) continue;
+}
 
       const nk = key(nx,ny);
       if (closed.has(nk)) continue;
@@ -344,9 +735,9 @@ function makeGuard(x, y, patrol) {
     y: y * TILE + TILE / 2,
     angle: Math.random() * Math.PI * 2,
 
-    // Slightly different speed for every guard.
-    speed: 60 + Math.random() * 15,
-    patrolSpeed: 48 + Math.random() * 24,
+    // Controlled movement and slower patrol.
+speed: 52 + Math.random() * 8,
+patrolSpeed: 22 + Math.random() * 6,
 
     patrol: patrol.map(([px, py]) => ({
       x: px * TILE + TILE / 2,
@@ -359,11 +750,19 @@ function makeGuard(x, y, patrol) {
     patrolTarget: null,
 
     // Different starting delay for every guard.
-    patrolPause: Math.random() * 3,
+    patrolPause: Math.random() * 2,
+    lookAroundTime: 0,
+    initialPatrol: true,
 
     state: "patrol",
-    dead: false,
-    shotCooldown: 0,
+dead: false,
+shotCooldown: 0,
+
+// Chase path and movement tracking.
+chasePath: [],
+chasePathIndex: 0,
+chaseTargetTile: null,
+isMoving: false,
     suspicion: 0,
     lastSeenX: x * TILE + TILE / 2,
     lastSeenY: y * TILE + TILE / 2,
@@ -373,6 +772,7 @@ function makeGuard(x, y, patrol) {
   };
 }
 
+
 function choosePatrolDestination(guard) {
   const start = {
     x: Math.floor(guard.x / TILE),
@@ -381,56 +781,251 @@ function choosePatrolDestination(guard) {
 
   const candidates = [];
 
-  // Collect walkable destinations throughout the room.
   for (let y = 1; y < WORLD_ROWS - 1; y++) {
     for (let x = 1; x < WORLD_COLS - 1; x++) {
       if (!isWalkable(x, y)) continue;
 
-      const distance =
-        Math.abs(x - start.x) + Math.abs(y - start.y);
+      const distance = Math.hypot(
+        x - start.x,
+        y - start.y
+      );
 
-      // Avoid choosing destinations too close to the guard.
-      if (distance >= 6) {
-        candidates.push({ x, y });
+      // Avoid choosing a destination too close.
+      if (distance < 3) continue;
+
+      // Keep the player's starting area safer
+      // during each guard's first patrol journey.
+      if (guard.initialPatrol) {
+        const safeDistance = Math.hypot(
+          x - 6.5,
+          y - 17.5
+        );
+
+        if (safeDistance < 4) continue;
       }
+
+      const newPath = findPath(
+  start,
+  { x, y },
+  false,
+  true,
+  guard
+);
+
+      if (!newPath || newPath.length === 0) continue;
+
+      // Prefer destinations away from other guards.
+      let separationScore = 100;
+
+      for (const other of guards) {
+        if (other === guard || other.dead) continue;
+
+        const otherX = other.x / TILE;
+        const otherY = other.y / TILE;
+
+        const guardDistance = Math.hypot(
+          x - otherX,
+          y - otherY
+        );
+
+        separationScore = Math.min(
+          separationScore,
+          guardDistance
+        );
+
+        // Also consider destinations already selected
+        // by other guards.
+        if (other.patrolTarget) {
+          const targetDistance = Math.hypot(
+            x - other.patrolTarget.x,
+            y - other.patrolTarget.y
+          );
+
+          separationScore = Math.min(
+            separationScore,
+            targetDistance
+          );
+        }
+      }
+
+      candidates.push({
+        destination: { x, y },
+        path: newPath,
+        score: separationScore
+      });
     }
   }
 
-  // Try random destinations until a valid route is found.
-  while (candidates.length > 0) {
-    const index = Math.floor(Math.random() * candidates.length);
-    const destination = candidates.splice(index, 1)[0];
-
-    const newPath = findPath(start, destination, false);
-
-    if (newPath.length > 0) {
-      guard.patrolTarget = destination;
-      guard.patrolPath = newPath;
-      guard.patrolPathIndex = 0;
-      return true;
-    }
+  if (candidates.length === 0) {
+    return false;
   }
 
-  return false;
+  // Prefer well-separated destinations, but retain randomness.
+  candidates.sort((a, b) => b.score - a.score);
+
+  const choiceCount = Math.max(
+    1,
+    Math.ceil(candidates.length * 0.2)
+  );
+
+  const choice = candidates[
+    Math.floor(Math.random() * choiceCount)
+  ];
+
+  guard.patrolTarget = choice.destination;
+  guard.patrolPath = choice.path;
+  guard.patrolPathIndex = 0;
+  guard.initialPatrol = false;
+
+  return true;
 }
 
-const guards = [
-  makeGuard(6, 5, [
-    [6,5], [7,5], [7,6], [6,6]
-  ]),
 
-  makeGuard(11, 2, [
-  [11,2], [10,2], [10,3], [11,3]
-]),
+function getRandomGuardStarts() {
+  const sections = [
+    { minX: 1, maxX: 6, minY: 1, maxY: 8 },
+    { minX: 7, maxX: 11, minY: 1, maxY: 8 },
+    { minX: 1, maxX: 6, minY: 9, maxY: 16 },
+    { minX: 7, maxX: 11, minY: 9, maxY: 16 }
+  ];
 
-  makeGuard(5, 9, [
-    [5,9], [5,10], [6,10], [6,9]
-  ]),
+  const selected = [];
 
-  makeGuard(9, 9, [
-  [9,9], [9,10], [8,10], [8,9]
-])
-];
+  for (const section of sections) {
+    const candidates = [];
+
+    for (let y = section.minY; y <= section.maxY; y++) {
+      for (let x = section.minX; x <= section.maxX; x++) {
+        if (!isWalkable(x, y)) continue;
+
+        // Keep the player's starting area clear.
+        if (Math.hypot(x - 6.5, y - 17.5) < 4) {
+          continue;
+        }
+
+        // Keep starting positions separated.
+        const tooClose = selected.some(position =>
+          Math.hypot(
+            x - position.x,
+            y - position.y
+          ) < 5
+        );
+
+        if (!tooClose) {
+          candidates.push({ x, y });
+        }
+      }
+    }
+
+    if (candidates.length === 0) {
+      continue;
+    }
+
+    const choice = candidates[
+      Math.floor(Math.random() * candidates.length)
+    ];
+
+    selected.push(choice);
+  }
+
+  return selected;
+}
+
+const guardStarts = getRandomGuardStarts();
+
+const guards = guardStarts.map(position =>
+  makeGuard(position.x, position.y, [
+    [position.x, position.y]
+  ])
+);
+console.table(
+  guards.map((g, i) => ({
+    guard: i + 1,
+    tileX: Math.floor(g.x / TILE),
+    tileY: Math.floor(g.y / TILE)
+  }))
+);
+
+
+function placeGuardsForLevel(level) {
+
+  const guardCount = level <= 5 ? 5 : 6;
+
+  // These are starting areas only.
+  // Guards can patrol anywhere after spawning.
+  const startingAreas = [
+    { x: 2, y: 2, minX: 1, maxX: 5, minY: 1, maxY: 7 },
+    { x: 10, y: 2, minX: 7, maxX: 11, minY: 1, maxY: 7 },
+    { x: 2, y: 9, minX: 1, maxX: 5, minY: 8, maxY: 12 },
+    { x: 10, y: 15, minX: 7, maxX: 11, minY: 13, maxY: 16 },
+    { x: 10, y: 9, minX: 7, maxX: 11, minY: 8, maxY: 12 },
+    { x: 2, y: 15, minX: 1, maxX: 5, minY: 13, maxY: 16 }
+  ];
+
+  const selected = [];
+
+  for (let i = 0; i < guardCount; i++) {
+
+    const area = startingAreas[i];
+    const candidates = [];
+
+    for (let y = area.minY; y <= area.maxY; y++) {
+      for (let x = area.minX; x <= area.maxX; x++) {
+
+        if (!isWalkable(x, y)) continue;
+
+        const tooClose = selected.some(position =>
+          Math.hypot(
+            x - position.x,
+            y - position.y
+          ) < 4
+        );
+
+        if (tooClose) continue;
+
+        candidates.push({
+          x,
+          y,
+          distance: Math.hypot(
+            x - area.x,
+            y - area.y
+          )
+        });
+      }
+    }
+
+    candidates.sort((a, b) => a.distance - b.distance);
+
+    if (candidates.length === 0) {
+      console.error("No starting position found for guard", i + 1);
+      return false;
+    }
+
+    selected.push({
+      x: candidates[0].x,
+      y: candidates[0].y
+    });
+  }
+
+  guards.splice(
+    0,
+    guards.length,
+    ...selected.map(position =>
+      makeGuard(position.x, position.y, [
+        [position.x, position.y]
+      ])
+    )
+  );
+
+  console.table(selected);
+
+  return true;
+}
+
+
+// Save the original player and guard states for mission resets.
+const initialPlayerState = JSON.parse(JSON.stringify(player));
+const initialGuardsState = JSON.parse(JSON.stringify(guards));
 // Shorter and narrower vision.
 const VISION_RANGE = TILE*2.5;
 const VISION_ANGLE = Math.PI/4;
@@ -477,11 +1072,91 @@ function showMessage(text) {
   messageTime=2;
 }
 
+function moveGuardSafely(guard, dx, dy, step) {
+  const minimumDistance = 38;
+
+  function isPositionFree(x, y) {
+    const tileX = Math.floor(x / TILE);
+    const tileY = Math.floor(y / TILE);
+
+    if (!isWalkable(tileX, tileY)) return false;
+
+    return guards.every(other => {
+      if (other === guard || other.dead) return true;
+
+      return Math.hypot(
+        x - other.x,
+        y - other.y
+      ) >= minimumDistance;
+    });
+  }
+
+  // Check whether forward movement is possible.
+  const nextX = guard.x + dx * step;
+  const nextY = guard.y + dy * step;
+
+  if (!guard.avoidSide && isPositionFree(nextX, nextY)) {
+    guard.x = nextX;
+    guard.y = nextY;
+    return true;
+  }
+
+  // Choose a direction around the other guard.
+  if (!guard.avoidSide) {
+    const leftX = guard.x - dy * step;
+    const leftY = guard.y + dx * step;
+
+    const rightX = guard.x + dy * step;
+    const rightY = guard.y - dx * step;
+
+    if (isPositionFree(leftX, leftY)) {
+      guard.avoidSide = -1;
+    } else if (isPositionFree(rightX, rightY)) {
+      guard.avoidSide = 1;
+    } else {
+      return false;
+    }
+  }
+
+  // Continue moving in the chosen direction.
+  const sideX = -dy * guard.avoidSide;
+  const sideY = dx * guard.avoidSide;
+
+  const moveX = guard.x + sideX * step;
+  const moveY = guard.y + sideY * step;
+
+  if (isPositionFree(moveX, moveY)) {
+    guard.x = moveX;
+    guard.y = moveY;
+  } else {
+    guard.avoidSide *= -1;
+  }
+
+  // Resume normal movement once there is enough clearance.
+  const stillBlocked = guards.some(other =>
+    other !== guard &&
+    !other.dead &&
+    Math.hypot(
+      nextX - other.x,
+      nextY - other.y
+    ) < minimumDistance
+  );
+
+  if (!stillBlocked) {
+    guard.avoidSide = null;
+  }
+
+  return true;
+}
+
 // Guard detection, searching and patrol.
 
+// Guard detection, chasing, searching and patrol.
 function updateGuards(delta) {
   for (const guard of guards) {
     if (guard.dead) continue;
+
+    guard.isMoving = false;
 
     guard.shotCooldown = Math.max(
       0,
@@ -491,43 +1166,51 @@ function updateGuards(delta) {
     const sees = guardSeesPlayer(guard);
 
     // =====================================
-    // PLAYER VISIBLE: ALERT AND PURSUE
+    // PLAYER VISIBLE: CHASE AND SHOOT
     // =====================================
-    if (sees) {
-      guard.state = "alert";
-      guard.suspicion = 1;
+      if (sees) {
+  guard.state = "alert";
+  guard.suspicion = 1;
 
-      guard.lastSeenX = player.x;
-      guard.lastSeenY = player.y;
+  // Remember the player's latest position.
+  guard.lastSeenX = player.x;
+  guard.lastSeenY = player.y;
 
-      guard.searchTimer = 8;
-      guard.searchPath = [];
-      guard.searchPathIndex = 0;
+  // Stop all guard movement while shooting.
+  guard.isMoving = false;
 
-      guard.angle = Math.atan2(
-        player.y - guard.y,
-        player.x - guard.x
-      );
+  // Clear any previous chase route.
+  guard.chasePath = [];
+  guard.chasePathIndex = 0;
+  guard.chaseTargetTile = null;
 
-      if (guard.shotCooldown <= 0) {
-        player.health = Math.max(
-          0,
-          player.health - 8
-        );
+  // Face the player without moving.
+  guard.angle = Math.atan2(
+    player.y - guard.y,
+    player.x - guard.x
+  );
 
-        guard.shotCooldown = 1.2;
-        showMessage("You've been hit!");
-      }
+  if (guard.shotCooldown <= 0) {
+    player.health = Math.max(
+      0,
+      player.health - 8
+    );
 
-      continue;
-    }
+    gunshotSound.currentTime = 0;
+    gunshotSound.play().catch(() => {});
+
+    guard.shotCooldown = 1.2;
+    showMessage("You've been hit!");
+  }
+
+  continue;
+}
 
     // =====================================
     // PLAYER HIDDEN: INVESTIGATE LAST POSITION
     // =====================================
     if (guard.state === "alert") {
       guard.state = "search";
-      guard.searchTimer = 8;
 
       const start = {
         x: Math.floor(guard.x / TILE),
@@ -546,18 +1229,20 @@ function updateGuards(delta) {
       );
 
       guard.searchPathIndex = 0;
+
+      // Start the waiting period only after reaching the position.
+      guard.searchTimer = -1;
+
+      guard.chasePath = [];
+      guard.chasePathIndex = 0;
+      guard.chaseTargetTile = null;
     }
 
     // =====================================
-    // SEARCH USING A* PATHFINDING
+    // SEARCH AND INVESTIGATE
     // =====================================
     if (guard.state === "search") {
-      guard.searchTimer -= delta;
-
-      if (
-        guard.searchPathIndex <
-        guard.searchPath.length
-      ) {
+      if (guard.searchPathIndex < guard.searchPath.length) {
         const waypoint =
           guard.searchPath[guard.searchPathIndex];
 
@@ -572,37 +1257,74 @@ function updateGuards(delta) {
           guard.angle = Math.atan2(dy, dx);
 
           const step = Math.min(
-            guard.speed * 1.2 * delta,
+            guard.speed * delta,
             distance
           );
 
           guard.x += (dx / distance) * step;
           guard.y += (dy / distance) * step;
+
+          guard.isMoving = true;
         }
+      } else {
+        // Reached the last known position: look around briefly.
+        if (guard.searchTimer < 0) {
+          guard.searchTimer = 1.5;
+          guard.lookAroundTime = 0;
+          guard.pauseFacingAngle = guard.angle;
+        }
+
+        guard.searchTimer -= delta;
+        guard.lookAroundTime += delta;
+
+        guard.angle =
+          guard.pauseFacingAngle +
+          Math.sin(guard.lookAroundTime * 3) * 0.45;
       }
 
-      if (guard.searchTimer <= 0) {
-        guard.state = "patrol";
-        guard.suspicion = 0;
+      if (
+  guard.searchTimer <= 0 &&
+  guard.searchPathIndex >= guard.searchPath.length
+) {
+  guard.state = "patrol";
+  guard.suspicion = 0;
 
-        guard.searchPath = [];
-        guard.searchPathIndex = 0;
+  guard.searchPath = [];
+  guard.searchPathIndex = 0;
 
-        guard.patrolTarget = null;
-        guard.patrolPath = [];
-        guard.patrolPathIndex = 0;
+  guard.patrolTarget = null;
+  guard.patrolPath = [];
+  guard.patrolPathIndex = 0;
 
-        guard.patrolPause = 0.8;
-      }
-
-      continue;
+  guard.patrolPause = 0.8;
+  guard.lookAroundTime = 0;
+}
+   continue;
     }
 
     // =====================================
     // NORMAL INDEPENDENT PATROL
     // =====================================
     if (guard.patrolPause > 0) {
-      guard.patrolPause -= delta;
+      if (guard.lookAroundTime === 0) {
+        guard.pauseFacingAngle = guard.angle;
+      }
+
+      guard.lookAroundTime += delta;
+
+      guard.angle =
+        guard.pauseFacingAngle +
+        Math.sin(guard.lookAroundTime * 3) * 0.45;
+
+      guard.patrolPause = Math.max(
+        0,
+        guard.patrolPause - delta
+      );
+
+      if (guard.patrolPause === 0) {
+        guard.lookAroundTime = 0;
+      }
+
       continue;
     }
 
@@ -614,8 +1336,7 @@ function updateGuards(delta) {
     }
 
     if (
-      guard.patrolPathIndex >=
-      guard.patrolPath.length
+      guard.patrolPathIndex >= guard.patrolPath.length
     ) {
       guard.patrolTarget = null;
       guard.patrolPath = [];
@@ -647,8 +1368,43 @@ function updateGuards(delta) {
       distance
     );
 
-    guard.x += (dx / distance) * step;
-    guard.y += (dy / distance) * step;
+    const nextX = guard.x + (dx / distance) * step;
+    const nextY = guard.y + (dy / distance) * step;
+
+    const blockedByGuard = guards.some(other => {
+      if (other === guard || other.dead) return false;
+
+      return Math.hypot(
+        nextX - other.x,
+        nextY - other.y
+      ) < 40;
+    });
+
+    if (blockedByGuard) {
+      const currentTile = {
+        x: Math.floor(guard.x / TILE),
+        y: Math.floor(guard.y / TILE)
+      };
+
+      const newPath = findPath(
+        currentTile,
+        guard.patrolTarget,
+        false,
+        true,
+        guard
+      );
+
+      if (newPath.length > 0) {
+        guard.patrolPath = newPath;
+        guard.patrolPathIndex = 0;
+      }
+
+      continue;
+    }
+
+    guard.x = nextX;
+    guard.y = nextY;
+    guard.isMoving = true;
   }
 }
 
@@ -787,6 +1543,7 @@ function updatePlayer(delta) {
   player.health = Math.max(0, player.health);
 }
 
+
 function assassinateGuard(guard) {
   if (!guard || guard.dead) return;
 
@@ -811,7 +1568,15 @@ function assassinateGuard(guard) {
   // Update the target counter.
   document.getElementById("target-counter").textContent =
     `🎯 ${eliminated} / ${guards.length}`;
+
+  // Check whether all guards have been eliminated.
+  if (eliminated >= guards.length) {
+    gamePaused = true;
+    document.getElementById("hud").hidden = true;
+    showScreen("completed-screen");
+  }
 }
+
 
 
 function movePlayer(dx, dy, delta) {
@@ -868,46 +1633,180 @@ function roundedRectPath(x, y, w, h, r) {
   ctx.closePath();
 }
 
+// ==========================================
+// LEVEL-WISE COLOUR PALETTES
+// ==========================================
+
+const levelColorPalettes = {
+
+  1: {
+    // Concrete
+    concrete: "#858585",
+
+    // Wooden crates
+    woodBorder: "#3d2618",
+    woodLight: "#79502f",
+    woodMid: "#684226",
+    woodDark: "#4c301d",
+
+    // Cargo containers
+    cargoBorder: "#062a2e",
+    cargoLight: "#0c555b",
+    cargoMid: "#073f46",
+    cargoDark: "#052e35",
+
+    // Floor
+    floorBase: "#929292",
+    floorDark: "#8f8f8f",
+    floorLight: "#959595"
+  },
+ 
+   2: {
+    // Concrete
+    concrete: "#788A91",
+
+    // Steel grey crates
+    woodBorder: "#30383D",
+    woodLight: "#77838B",
+    woodMid: "#626E77",
+    woodDark: "#46515A",
+
+    // Navy blue cargo containers
+    cargoBorder: "#071A35",
+    cargoLight: "#173B70",
+    cargoMid: "#102D59",
+    cargoDark: "#0A1E40",
+
+    // Floor
+    floorBase: "#929292",
+    floorDark: "#8f8f8f",
+    floorLight: "#959595"
+  },
+
+
+  3: {
+  // Deep plum concrete
+  concrete: "#514253",
+
+  // Warm stone wooden crates
+  woodBorder: "#554E47",
+  woodLight: "#ADA398",
+  woodMid: "#948B80",
+  woodDark: "#71675F",
+
+  // Soft sage cargo containers
+  cargoBorder: "#625044",
+  cargoLight: "#A18A70",
+  cargoMid: "#806B55",
+  cargoDark: "#594735",
+  
+  // Medium grey floor
+  floorBase: "#929292",
+  floorDark: "#8f8f8f",
+  floorLight: "#959595"
+}
+
+
+};
+
+
+function getLevelColors() {
+  const paletteNumber = ((currentLevel - 1) % 3) + 1;
+
+  return levelColorPalettes[paletteNumber] ||
+         levelColorPalettes[1];
+}
+
+
 // Industrial concrete warehouse floor.
 
+
 function drawFloor() {
-  // ------------------------------------------------
-  // 1. BASE CONCRETE SURFACE
-  // ------------------------------------------------
+
+  const colors = getLevelColors();
 
   ctx.save();
 
-  ctx.fillStyle = "#aaa99f";
+  // ------------------------------------------
+  // 1. BASE CONCRETE FLOOR
+  // ------------------------------------------
+
+  ctx.fillStyle = colors.floorBase;
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
   const base = ctx.createLinearGradient(
     0, 0, WORLD_WIDTH, WORLD_HEIGHT
   );
 
-  base.addColorStop(0, "#b6b4a9");
-  base.addColorStop(0.45, "#aaa99f");
-  base.addColorStop(1, "#99988f");
+  base.addColorStop(0, colors.floorLight);
+  base.addColorStop(0.5, colors.floorBase);
+  base.addColorStop(1, colors.floorDark);
 
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-  // ------------------------------------------------
-  // 2. SOFT, NATURAL CONCRETE TILE VARIATION
-  // ------------------------------------------------
+
+  // ------------------------------------------
+  // 2. FOUR-BY-FOUR SUBDIVISION
+  // Each original tile contains 16 partitions.
+  // No grout lines or visible borders.
+  // ------------------------------------------
+
+  const partitionSize = TILE / 4;
 
   for (let y = 0; y < WORLD_ROWS; y++) {
     for (let x = 0; x < WORLD_COLS; x++) {
+
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+
+          const px = x * TILE + sx * partitionSize;
+          const py = y * TILE + sy * partitionSize;
+
+          // Continuous alternating pattern.
+          const globalX = x * 4 + sx;
+          const globalY = y * 4 + sy;
+
+          const isDark = (globalX + globalY) % 2 === 0;
+
+          ctx.fillStyle = isDark
+            ? colors.floorDark
+            : colors.floorLight;
+
+          ctx.fillRect(
+            px,
+            py,
+            partitionSize,
+            partitionSize
+          );
+        }
+      }
+    }
+  }
+
+
+  // ------------------------------------------
+  // 3. NATURAL CONCRETE TEXTURE
+  // ------------------------------------------
+
+  for (let y = 0; y < WORLD_ROWS; y++) {
+    for (let x = 0; x < WORLD_COLS; x++) {
+
       const px = x * TILE;
       const py = y * TILE;
 
-      // Deterministic variation: never flickers between frames.
       const seed = (x * 127 + y * 311 + x * y * 17) % 97;
+
+      // Very subtle natural surface variation.
       const shade = (seed % 9) - 4;
 
-      ctx.fillStyle = `rgba(${shade > 0 ? 255 : 45},${shade > 0 ? 255 : 45},${shade > 0 ? 255 : 42},0.018)`;
+      ctx.fillStyle =
+        `rgba(${shade > 0 ? 255 : 45},${shade > 0 ? 255 : 45},${shade > 0 ? 255 : 42},0.018)`;
+
       ctx.fillRect(px, py, TILE, TILE);
 
-      // Soft, irregular concrete discoloration.
+
+      // Soft concrete discoloration.
       const spotX = px + 12 + (seed * 7 % 35);
       const spotY = py + 10 + (seed * 13 % 35);
       const radius = 13 + (seed % 12);
@@ -924,8 +1823,10 @@ function drawFloor() {
       ctx.fillStyle = stain;
       ctx.fillRect(px, py, TILE, TILE);
 
+
       // Tiny concrete aggregate marks.
       for (let i = 0; i < 5; i++) {
+
         const dotX = px + 7 + ((seed * (i + 3) * 11) % 46);
         const dotY = py + 7 + ((seed * (i + 5) * 7) % 46);
         const dotSize = 1 + (i % 2);
@@ -939,52 +1840,13 @@ function drawFloor() {
     }
   }
 
-  // ------------------------------------------------
-  
-  // ------------------------------------------------
-  // 3. SMALL 2x2 CONCRETE FLOOR TILES
-  // ------------------------------------------------
 
-  const smallTile = TILE / 2;
-
-  for (let x = 0; x <= WORLD_WIDTH; x += smallTile) {
-    ctx.strokeStyle = "rgba(66,65,58,0.13)";
-    ctx.lineWidth = 1;
-
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, WORLD_HEIGHT);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(245,242,228,0.12)";
-    ctx.beginPath();
-    ctx.moveTo(x + 1, 0);
-    ctx.lineTo(x + 1, WORLD_HEIGHT);
-    ctx.stroke();
-  }
-
-  for (let y = 0; y <= WORLD_HEIGHT; y += smallTile) {
-    ctx.strokeStyle = "rgba(66,65,58,0.13)";
-    ctx.lineWidth = 1;
-
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WORLD_WIDTH, y);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(245,242,228,0.12)";
-    ctx.beginPath();
-    ctx.moveTo(0, y + 1);
-    ctx.lineTo(WORLD_WIDTH, y + 1);
-    ctx.stroke();
-  }
-
-
-  // ------------------------------------------------
+  // ------------------------------------------
   // 4. DIFFUSED WAREHOUSE LIGHTING
-  // ------------------------------------------------
+  // ------------------------------------------
 
   function addLight(x, y, radius, strength) {
+
     const light = ctx.createRadialGradient(
       x, y, 0,
       x, y, radius
@@ -995,6 +1857,7 @@ function drawFloor() {
     light.addColorStop(1, "rgba(255,239,211,0)");
 
     ctx.fillStyle = light;
+
     ctx.fillRect(
       x - radius,
       y - radius,
@@ -1007,9 +1870,10 @@ function drawFloor() {
   addLight(WORLD_WIDTH * 0.78, WORLD_HEIGHT * 0.48, 300, 0.10);
   addLight(WORLD_WIDTH * 0.42, WORLD_HEIGHT * 0.82, 250, 0.09);
 
-  // ------------------------------------------------
+
+  // ------------------------------------------
   // 5. GENTLE WAREHOUSE EDGE DARKENING
-  // ------------------------------------------------
+  // ------------------------------------------
 
   const edge = ctx.createRadialGradient(
     WORLD_WIDTH / 2,
@@ -1146,211 +2010,49 @@ function drawConcreteCluster(x, y, w, h) {
 
 
 function drawCargoContainer(x, y, w, h, hazard = false) {
-  const isTopLeftCargo =
-    x === 1 && y === 1 && w === 2 && h === 2;
-
-  const isMiddlePair =
-    x === 9 && y === 10 && w === 2 && h === 1;
-
-  const isUpperVertical =
-    x === 11 && y === 1 && w === 1 && h === 3;
-
-  const isUpperTop =
-    x === 10 && y === 1 && w === 1 && h === 1;
-
-  const isConcreteInnerPair =
-    x === 9 && y === 4 && w === 1 && h === 2;
-
-  const isNewHorizontalPair =
-    x === 7 && y === 7 && w === 2 && h === 1;
-
-  const isLowerVerticalStack =
-    x === 9 && y === 14 && w === 1 && h === 3;
-
-  const isLowerHorizontalTile =
-    y === 16 &&
-    (x === 7 || x === 8) &&
-    w === 1 && h === 1;
-
-  const isLowerLeftCornerCargo =
-    x === 3 && y === 16 && w === 1 && h === 1;
-
-  const isUpperFormation =
-    isUpperVertical || isUpperTop;
-
-  const seamless =
-    isTopLeftCargo ||
-    isUpperFormation ||
-    isConcreteInnerPair ||
-    isNewHorizontalPair ||
-    isLowerVerticalStack ||
-    isLowerHorizontalTile ||
-    isLowerLeftCornerCargo;
-
-  const isLowerFormation =
-    isLowerVerticalStack ||
-    isLowerHorizontalTile ||
-    isLowerLeftCornerCargo;
-
-  const scale = isMiddlePair ? 0.9 : 0.96;
-
-  // Draw the top-left 2×2 formation as ONE container.
-  const size = isTopLeftCargo
-    ? TILE * 2
-    : isLowerFormation
-      ? TILE - 4
-      : TILE * scale;
-
-  const rightEdge = (WORLD_COLS - 1) * TILE;
-  const upperColumnX = rightEdge - size;
-
-  // The top-left 2×2 container is drawn only once.
-  const drawRows = isTopLeftCargo ? 1 : h;
-  const drawCols = isTopLeftCargo ? 1 : w;
-
-  for (let row = 0; row < drawRows; row++) {
-    for (let col = 0; col < drawCols; col++) {
-      const pos = getPackedObjectPosition(
-        x + col, y + row, "cargo"
-      );
-
-      let px = pos.x;
-      let py = pos.y;
-
-      // Top-left corner: flush against both boundaries.
-      if (isTopLeftCargo) {
-        px = TILE;
-        py = TILE;
-      }
-
-      if (isMiddlePair) {
-        px = x * TILE + 6 + col * size;
-        py = y * TILE + 12;
-      }
-
-      if (isUpperVertical) {
-        px = upperColumnX;
-        py = TILE + row * size;
-      }
-
-      if (isUpperTop) {
-        px = upperColumnX - size;
-        py = TILE;
-      }
-
-      if (isConcreteInnerPair) {
-        px = 8 * TILE + 2 + (TILE - 4);
-        py = 6 * TILE + 2 - (2 * size) + row * size;
-      }
-
-      if (isNewHorizontalPair) {
-        px = 9 * TILE + 2 - (2 * size) + col * size;
-        py = 7 * TILE + (TILE - size) / 2;
-      }
-
-      // Lower-right mirrored L.
-      if (isLowerVerticalStack) {
-        px = 9 * TILE + 2;
-        py = 14 * TILE + 2 + row * size;
-      }
-
-      if (isLowerHorizontalTile) {
-        px = x * TILE + 2;
-        py = 16 * TILE + 2;
-      }
-
-      if (isLowerLeftCornerCargo) {
-        px = 3 * TILE - 2;
-        py = 16 * TILE - 2;
-      }
+  for (let row = 0; row < h; row++) {
+    for (let col = 0; col < w; col++) {
+      const px = (x + col) * TILE;
+      const py = (y + row) * TILE;
+      const size = TILE;
 
       ctx.save();
 
       // Ground shadow.
       ctx.shadowColor = "rgba(0,0,0,0.32)";
-      ctx.shadowBlur = seamless ? 0 : 8;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = seamless ? 0 : 4;
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 3;
 
-      // Deep teal-blue outer shell.
+      // Outer cargo shell.
       roundedRectPath(px, py, size, size, 6);
-      ctx.fillStyle = "#10343b";
+      ctx.fillStyle = getLevelColors().cargoBorder;
       ctx.fill();
 
       ctx.shadowColor = "transparent";
       ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
 
-      // Deep teal-blue industrial cargo face.
-      const inset = 3;
-      const faceSize = size - inset * 2;
-
-      roundedRectPath(
-        px + inset,
-        py + inset,
-        faceSize,
-        faceSize,
-        4
-      );
-
-      const cargoBlue = ctx.createLinearGradient(
+      // Cargo surface.
+      const cargo = ctx.createLinearGradient(
         px, py, px + size, py + size
       );
 
-      cargoBlue.addColorStop(0, "#347f86");
-      cargoBlue.addColorStop(0.45, "#17636d");
-      cargoBlue.addColorStop(1, "#104650");
+      cargo.addColorStop(0, getLevelColors().cargoLight);
+      cargo.addColorStop(0.45, getLevelColors().cargoMid);
+      cargo.addColorStop(1, getLevelColors().cargoDark);
 
-      ctx.fillStyle = cargoBlue;
+      roundedRectPath(
+        px + 3, py + 3,
+        size - 6, size - 6, 4
+      );
+
+      ctx.fillStyle = cargo;
       ctx.fill();
 
-      // Horizontal reinforced container ribs.
-      for (let i = 0; i < 4; i++) {
-        const stripY = py + 8 + i * (size * 0.21);
+      // New X-shaped top reinforcement.
+      drawCargoTopDetails(px, py, size, size, false);
 
-        ctx.fillStyle = "rgba(8,35,42,0.24)";
-        ctx.fillRect(
-          px + 7,
-          stripY,
-          size - 14,
-          size * 0.10
-        );
-
-        ctx.strokeStyle = "rgba(170,218,219,0.22)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(px + 7, stripY);
-        ctx.lineTo(px + size - 7, stripY);
-        ctx.stroke();
-      }
-
-      // Vertical structural reinforcement.
-      ctx.strokeStyle = "rgba(8,39,45,0.48)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px + size * 0.25, py + 7);
-      ctx.lineTo(px + size * 0.25, py + size - 7);
-      ctx.moveTo(px + size * 0.75, py + 7);
-      ctx.lineTo(px + size * 0.75, py + size - 7);
-      ctx.stroke();
-
-      // Metal corner fittings.
-      const corners = [
-        [px + 5, py + 5],
-        [px + size - 9, py + 5],
-        [px + 5, py + size - 9],
-        [px + size - 9, py + size - 9]
-      ];
-
-      corners.forEach(([cx, cy]) => {
-        ctx.fillStyle = "#687b87";
-        ctx.fillRect(cx, cy, 4, 4);
-
-        ctx.fillStyle = "rgba(225,239,245,0.7)";
-        ctx.fillRect(cx + 1, cy + 1, 2, 1);
-      });
-
+      // Hazard marking, if required.
       if (hazard) {
         ctx.fillStyle = "#d5aa35";
         ctx.fillRect(px + 7, py + 9, size - 14, 5);
@@ -1362,14 +2064,64 @@ function drawCargoContainer(x, y, w, h, hazard = false) {
 }
 
 
+function drawCargoFormation(x, y, w, h) {
+  const px = x * TILE;
+  const py = y * TILE;
+  const width = w * TILE;
+  const height = h * TILE;
+
+  ctx.save();
+
+  // Ground shadow.
+  ctx.shadowColor = "rgba(0,0,0,0.32)";
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 3;
+
+  // One continuous outer shell.
+  ctx.fillStyle = getLevelColors().cargoBorder;
+  ctx.beginPath();
+  ctx.roundRect(px, py, width, height, 6);
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // Continuous cargo surface.
+  const cargo = ctx.createLinearGradient(
+    px, py, px + width, py + height
+  );
+
+  cargo.addColorStop(0, getLevelColors().cargoLight);
+  cargo.addColorStop(0.45, getLevelColors().cargoMid);
+  cargo.addColorStop(1, getLevelColors().cargoDark);
+
+  ctx.fillStyle = cargo;
+  ctx.beginPath();
+  ctx.roundRect(
+    px + 3, py + 3,
+    width - 6, height - 6, 4
+  );
+  ctx.fill();
+
+  // New crossing metal straps and panel detailing.
+  drawCargoTopDetails(px, py, width, height, true);
+
+  ctx.restore();
+}
+
+
 function getPackedObjectPosition(x, y, type) {
   const size = type === "cargo" ? TILE * 0.96 : TILE * 0.6;
 
-  const materialCells = new Set();
+  const woodStart = concreteCount;
+  const cargoStart = concreteCount + woodenCount;
 
   const objects = type === "wood"
-    ? obstacles.slice(47, 52)
-    : obstacles.slice(52);
+    ? obstacles.slice(woodStart, cargoStart)
+    : obstacles.slice(cargoStart, cargoStart + cargoCount);
+
+  const materialCells = new Set();
 
   for (const [ox, oy, ow, oh] of objects) {
     for (let row = 0; row < oh; row++) {
@@ -1418,7 +2170,7 @@ function getPackedObjectPosition(x, y, type) {
     }
   }
 
-  if (component.length === 0) {
+  if (!component.length) {
     return {
       x: x * TILE + (TILE - size) / 2,
       y: y * TILE + (TILE - size) / 2
@@ -1434,11 +2186,11 @@ function getPackedObjectPosition(x, y, type) {
   const minY = Math.min(...coords.map(p => p[1]));
   const maxY = Math.max(...coords.map(p => p[1]));
 
-  const groupWidth = (maxX - minX + 1) * size;
-  const groupHeight = (maxY - minY + 1) * size;
+  const offsetX = minX * TILE +
+    (TILE - (maxX - minX + 1) * size) / 2;
 
-  const offsetX = minX * TILE + (TILE - groupWidth) / 2;
-  const offsetY = minY * TILE + (TILE - groupHeight) / 2;
+  const offsetY = minY * TILE +
+    (TILE - (maxY - minY + 1) * size) / 2;
 
   return {
     x: offsetX + (x - minX) * size,
@@ -1447,177 +2199,176 @@ function getPackedObjectPosition(x, y, type) {
 }
 
 
-function drawWoodenCrate(x, y, w, h) {
-  const normalSize = TILE * 0.6;
+function drawTopMetalBand(x1, y1, x2, y2, color, width = 8) {
+  ctx.save();
 
-  function isConcreteAt(tx, ty) {
-    return obstacles.slice(0, 47).some(([ox, oy, ow, oh]) =>
-      tx >= ox && tx < ox + ow &&
-      ty >= oy && ty < oy + oh
-    );
+  ctx.lineCap = "square";
+  ctx.lineJoin = "round";
+
+  // Dark raised edge and subtle shadow.
+  ctx.strokeStyle = "rgba(20,22,22,0.55)";
+  ctx.lineWidth = width + 3;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1 + 1);
+  ctx.lineTo(x2, y2 + 1);
+  ctx.stroke();
+
+  // Main metal band.
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  // Narrow metallic highlight.
+  ctx.strokeStyle = "rgba(235,225,200,0.38)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1 - 2);
+  ctx.lineTo(x2, y2 - 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+
+function drawWoodenTopDetails(px, py, width, height) {
+  ctx.save();
+
+  // Inner raised wooden border.
+  ctx.strokeStyle = "rgba(55,32,18,0.55)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(
+    px + 6, py + 6,
+    width - 12, height - 12
+  );
+
+  // Individual wooden plank divisions.
+  const plankCount = Math.max(2, Math.floor(height / 19));
+
+  ctx.strokeStyle = "rgba(66,38,21,0.32)";
+  ctx.lineWidth = 1;
+
+  for (let i = 1; i < plankCount; i++) {
+    const lineY = py + (height / plankCount) * i;
+
+    ctx.beginPath();
+    ctx.moveTo(px + 9, lineY);
+    ctx.lineTo(px + width - 9, lineY);
+    ctx.stroke();
   }
 
-  const isRightBoundaryStack =
-    x === 11 && y === 10 && w === 1 && h === 8;
+  // Prominent diagonal wooden reinforcement.
+  drawTopMetalBand(
+    px + 12,
+    py + height - 12,
+    px + width - 12,
+    py + 12,
+    getLevelColors().woodDark,
+    9
+  );
 
-  const isLowerLeftJunction =
-    x === 3 && y === 16 && w === 1 && h === 1;
+  // Small metallic corner brackets.
+  const corners = [
+    [px + 6, py + 6],
+    [px + width - 13, py + 6],
+    [px + 6, py + height - 13],
+    [px + width - 13, py + height - 13]
+  ];
 
+  corners.forEach(([cx, cy]) => {
+    ctx.fillStyle = "#655E51";
+    ctx.fillRect(cx, cy, 7, 7);
+
+    ctx.fillStyle = "rgba(235,225,200,0.65)";
+    ctx.fillRect(cx + 2, cy + 1, 2, 2);
+
+    ctx.fillStyle = "rgba(30,25,20,0.5)";
+    ctx.fillRect(cx + 2, cy + 5, 3, 1);
+  });
+
+  ctx.restore();
+}
+
+
+function drawCargoTopDetails(px, py, width, height, formation = false) {
+  ctx.save();
+
+  // Clip the texture inside the cargo surface.
+  ctx.beginPath();
+  ctx.roundRect(
+    px + 5, py + 5,
+    width - 10, height - 10, 3
+  );
+  ctx.clip();
+
+  // Repeating raised and recessed vertical metal ridges.
+  const spacing = 12;
+
+  for (let x = px + 9; x < px + width - 7; x += spacing) {
+
+    // Recessed groove.
+    ctx.fillStyle = "rgba(24,29,29,0.30)";
+    ctx.fillRect(x, py + 7, 3, height - 14);
+
+    // Raised ridge.
+    ctx.fillStyle = "rgba(235,230,210,0.19)";
+    ctx.fillRect(x + 3, py + 7, 3, height - 14);
+
+    // Subtle middle shade.
+    ctx.fillStyle = "rgba(25,31,31,0.09)";
+    ctx.fillRect(x + 6, py + 7, 3, height - 14);
+  }
+
+  ctx.restore();
+}
+
+
+function drawWoodenCrate(x, y, w, h) {
   for (let row = 0; row < h; row++) {
     for (let col = 0; col < w; col++) {
-      const cx = x + col;
-      const cy = y + row;
-
-      const isUpperCrate = cx === 5 && cy === 7;
-
-      const isTopLeftStack =
-        cx === 5 && (cy === 2 || cy === 3);
-
-      const isNewFittedCrate =
-        (cx === 2 && cy === 12) ||
-        (cx === 4 && cy === 11);
-
-      const pos = getPackedObjectPosition(cx, cy, "wood");
-
-      let px, py, boxW, boxH, radius;
-
-      if (isRightBoundaryStack) {
-        px = 11 * TILE + 2;
-        py = 10 * TILE + 2 + row * (TILE - 4);
-
-        boxW = TILE - 4;
-        boxH = TILE - 4;
-        radius = 7;
-
-      } else if (isTopLeftStack) {
-  px = cx * TILE + 2;
-
-  // Two crates touch each other and the concrete below.
-  py = 2 * TILE + 2 + (cy - 2) * (TILE - 1);
-
-  boxW = TILE - 4;
-  boxH = TILE - 1;
-  radius = 7;
-
-} else if (isLowerLeftJunction || isNewFittedCrate) {
-  px = cx * TILE + 2;
-  py = cy * TILE + 2;
-
-  boxW = TILE - 4;
-  boxH = TILE - 4;
-  radius = 7;
-
-      } else if (isUpperCrate) {
-        px = cx * TILE + 3;
-        py = cy * TILE + 3;
-        boxW = TILE - 6;
-        boxH = TILE - 6;
-
-        if (isConcreteAt(cx - 1, cy)) {
-          px -= 6;
-          boxW += 6;
-        }
-
-        if (isConcreteAt(cx, cy - 1)) {
-          py -= 6;
-          boxH += 6;
-        }
-
-        radius = 7;
-
-      } else {
-        px = pos.x;
-        py = pos.y;
-        boxW = normalSize;
-        boxH = normalSize;
-        radius = 4;
-      }
+      const px = (x + col) * TILE;
+      const py = (y + row) * TILE;
+      const size = TILE;
 
       ctx.save();
 
       // Ground shadow.
       ctx.fillStyle = "rgba(0,0,0,0.25)";
       ctx.beginPath();
-      ctx.roundRect(px + 2, py + 3, boxW - 1, boxH - 1, radius);
+      ctx.roundRect(px + 2, py + 3, size - 1, size - 1, 5);
       ctx.fill();
 
-      // Dark wooden border.
-      ctx.fillStyle = "#50301d";
+      // Outer wooden shell.
+      ctx.fillStyle = getLevelColors().woodBorder;
       ctx.beginPath();
-      ctx.roundRect(px, py, boxW, boxH, radius);
+      ctx.roundRect(px, py, size, size, 5);
       ctx.fill();
 
-      // Wooden surface.
+      // Wooden top surface.
       const wood = ctx.createLinearGradient(
-        px, py, px + boxW, py + boxH
+        px, py, px + size, py + size
       );
 
-      wood.addColorStop(0, "#bd8951");
-      wood.addColorStop(0.45, "#a97542");
-      wood.addColorStop(1, "#80532f");
+      wood.addColorStop(0, getLevelColors().woodLight);
+      wood.addColorStop(0.45, getLevelColors().woodMid);
+      wood.addColorStop(1, getLevelColors().woodDark);
 
       ctx.fillStyle = wood;
       ctx.beginPath();
-      ctx.roundRect(
-        px + 3, py + 3,
-        boxW - 6, boxH - 6,
-        Math.max(2, radius - 2)
-      );
+      ctx.roundRect(px + 3, py + 3, size - 6, size - 6, 3);
       ctx.fill();
 
-      // Horizontal wooden planks.
-      for (let i = 0; i < 3; i++) {
-        const stripY = py + 6 + i * (boxH * 0.24);
+      // New detailed top surface.
+      drawWoodenTopDetails(px, py, size, size);
 
-        ctx.fillStyle = i === 1
-          ? "rgba(77,43,23,0.12)"
-          : "rgba(235,190,130,0.13)";
-
-        ctx.fillRect(
-          px + 6, stripY,
-          boxW - 12, boxH * 0.12
-        );
-
-        ctx.strokeStyle = "rgba(76,46,26,0.28)";
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(px + 6, stripY + boxH * 0.12);
-        ctx.lineTo(px + boxW - 6, stripY + boxH * 0.12);
-        ctx.stroke();
-      }
-
-      // Vertical wooden supports.
-      ctx.strokeStyle = "rgba(66,38,22,0.20)";
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(px + boxW * 0.34, py + 7);
-      ctx.lineTo(px + boxW * 0.34, py + boxH - 7);
-      ctx.moveTo(px + boxW * 0.66, py + 7);
-      ctx.lineTo(px + boxW * 0.66, py + boxH - 7);
-      ctx.stroke();
-
-      // Corner fittings.
-      const corners = [
-        [px + 5, py + 5],
-        [px + boxW - 9, py + 5],
-        [px + 5, py + boxH - 9],
-        [px + boxW - 9, py + boxH - 9]
-      ];
-
-      corners.forEach(([cx, cy]) => {
-        ctx.fillStyle = "#5c5548";
-        ctx.fillRect(cx, cy, 4, 4);
-
-        ctx.fillStyle = "rgba(220,207,173,0.55)";
-        ctx.fillRect(cx + 1, cy + 1, 2, 1);
-      });
-
-      // Top highlight.
+      // Outer top highlight.
       ctx.strokeStyle = "rgba(255,218,167,0.32)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(px + 6, py + 4);
-      ctx.lineTo(px + boxW - 6, py + 4);
+      ctx.lineTo(px + size - 6, py + 4);
       ctx.stroke();
 
       ctx.restore();
@@ -1626,13 +2377,145 @@ function drawWoodenCrate(x, y, w, h) {
 }
 
 
+function drawWoodenFormation(x, y, w, h) {
+  const px = x * TILE;
+  const py = y * TILE;
+  const width = w * TILE;
+  const height = h * TILE;
+
+  ctx.save();
+
+  // Ground shadow.
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath();
+  ctx.roundRect(px + 3, py + 4, width - 1, height - 1, 6);
+  ctx.fill();
+
+  // Outer wooden border.
+  ctx.fillStyle = getLevelColors().woodBorder;
+  ctx.beginPath();
+  ctx.roundRect(px, py, width, height, 6);
+  ctx.fill();
+
+  // Main wooden surface.
+  const wood = ctx.createLinearGradient(
+    px, py, px + width, py + height
+  );
+  wood.addColorStop(0, getLevelColors().woodLight);
+  wood.addColorStop(0.45, getLevelColors().woodMid);
+  wood.addColorStop(1, getLevelColors().woodDark);
+
+  ctx.fillStyle = wood;
+  ctx.beginPath();
+  ctx.roundRect(px + 3, py + 3, width - 6, height - 6, 4);
+  ctx.fill();
+
+  // Clip all reinforcement details to the wooden surface.
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(px + 4, py + 4, width - 8, height - 8, 3);
+  ctx.clip();
+
+  // First diagonal plank: top-left to bottom-right.
+  ctx.lineCap = "square";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 13;
+  ctx.strokeStyle = "rgba(35,20,12,0.38)";
+  ctx.beginPath();
+  ctx.moveTo(px + 7, py + 8);
+  ctx.lineTo(px + width - 7, py + height - 8);
+  ctx.stroke();
+
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#68472F";
+  ctx.beginPath();
+  ctx.moveTo(px + 7, py + 7);
+  ctx.lineTo(px + width - 7, py + height - 7);
+  ctx.stroke();
+
+  // Subtle highlight on the first plank.
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(210,175,135,0.12)"
+  ctx.beginPath();
+  ctx.moveTo(px + 9, py + 7);
+  ctx.lineTo(px + width - 9, py + height - 7);
+  ctx.stroke();
+
+  // Second diagonal plank: top-right to bottom-left.
+  ctx.lineWidth = 13;
+  ctx.strokeStyle = "rgba(35,20,12,0.38)";
+  ctx.beginPath();
+  ctx.moveTo(px + width - 7, py + 8);
+  ctx.lineTo(px + 7, py + height - 8);
+  ctx.stroke();
+
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#5D402C";
+  ctx.beginPath();
+  ctx.moveTo(px + width - 7, py + 7);
+  ctx.lineTo(px + 7, py + height - 7);
+  ctx.stroke();
+
+  // Subtle highlight on the second plank.
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(195,160,125,0.10)"
+  ctx.beginPath();
+  ctx.moveTo(px + width - 9, py + 7);
+  ctx.lineTo(px + 9, py + height - 7);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Fine outer edge highlight.
+  ctx.strokeStyle = "rgba(255,218,167,0.32)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(px + 7, py + 4);
+  ctx.lineTo(px + width - 7, py + 4);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+
 function drawConcreteLayout() {
-  const depth = 3;
-const inset = 6;
+  const depth = 2;
+  const inset = 0;
+
   const concreteTiles = new Set();
+  const occupiedTiles = new Set();
+
+ // Collect concrete positions.
+   obstacles.slice(0, concreteCount).forEach(([x, y, w, h]) => {
+  for (let tx = x; tx < x + w; tx++) {
+    for (let ty = y; ty < y + h; ty++) {
+      concreteTiles.add(`${tx},${ty}`);
+    }
+  }
+});
+
+// Collect wooden crates and cargo positions too.
+obstacles.forEach(([x, y, w, h]) => {
+  for (let tx = x; tx < x + w; tx++) {
+    for (let ty = y; ty < y + h; ty++) {
+      occupiedTiles.add(`${tx},${ty}`);
+    }
+  }
+});
+
+function hasTile(x, y) {
+  return concreteTiles.has(`${x},${y}`);
+}
+
+function hasObject(x, y) {
+  return occupiedTiles.has(`${x},${y}`) ||
+    x === 0 || y === 0 ||
+    x === WORLD_COLS - 1 ||
+    y === WORLD_ROWS - 1;
+}
 
   // There are 15 concrete formations in the obstacles array.
-  obstacles.slice(0, 46).forEach(([x, y, w, h]) => {
+  obstacles.slice(0, concreteCount).forEach(([x, y, w, h]) => {
     for (let tx = x; tx < x + w; tx++) {
       for (let ty = y; ty < y + h; ty++) {
         concreteTiles.add(`${tx},${ty}`);
@@ -1645,15 +2528,51 @@ const inset = 6;
   }
 
   function bounds(x, y) {
-    return {
-      left: x * TILE + (hasTile(x - 1, y) ? 0 : inset),
-      right: (x + 1) * TILE - (hasTile(x + 1, y) ? 0 : inset),
-      top: y * TILE + (hasTile(x, y - 1) ? 0 : inset),
-      bottom: (y + 1) * TILE - (hasTile(x, y + 1) ? 0 : inset)
-    };
+  return {
+    left: x * TILE + (hasObject(x - 1, y) ? 0 : inset),
+    right: (x + 1) * TILE - (hasObject(x + 1, y) ? 0 : inset),
+    top: y * TILE + (hasObject(x, y - 1) ? 0 : inset),
+    bottom: (y + 1) * TILE - (hasObject(x, y + 1) ? 0 : inset)
+  };
+}
+  ctx.save();
+
+    // Level-wise concrete shading.
+  const concreteBase = getLevelColors().concrete;
+
+  function shadeConcrete(amount) {
+    const hex = concreteBase.replace("#", "");
+
+    const r = parseInt(hex.substring(0, 2), 16);
+    const g = parseInt(hex.substring(2, 4), 16);
+    const b = parseInt(hex.substring(4, 6), 16);
+
+    const adjust = value =>
+      Math.max(0, Math.min(255, value + amount));
+
+    return `rgb(${adjust(r)}, ${adjust(g)}, ${adjust(b)})`;
   }
 
-  ctx.save();
+  // Preserve Level 1's approved concrete shades.
+  const concreteShades = ((currentLevel - 1) % 3) + 1 === 1
+    ? {
+        sideLight: "#55534d",
+        sideDark: "#35342f",
+        frontLight: "#5b5952",
+        frontDark: "#383732",
+        topLight: "#77756d",
+        topMiddle: "#6c6a63",
+        topDark: "#5d5b55"
+      }
+    : {
+        sideLight: shadeConcrete(-18),
+        sideDark: shadeConcrete(-48),
+        frontLight: shadeConcrete(-8),
+        frontDark: shadeConcrete(-42),
+        topLight: shadeConcrete(25),
+        topMiddle: shadeConcrete(8),
+        topDark: shadeConcrete(-18)
+      };
 
   ctx.beginPath();
   ctx.rect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -1674,10 +2593,10 @@ const inset = 6;
     );
   });
 
-  ctx.shadowColor = "rgba(0,0,0,0.34)";
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetX = 2;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowColor = "rgba(0,0,0,0.22)";
+ctx.shadowBlur = 4;
+ctx.shadowOffsetX = 1;
+ctx.shadowOffsetY = 1;
   ctx.fillStyle = "#45443f";
   ctx.fill();
 
@@ -1690,7 +2609,7 @@ const inset = 6;
   concreteTiles.forEach(key => {
     const [x, y] = key.split(",").map(Number);
 
-    if (!hasTile(x + 1, y)) {
+    if (!hasObject(x + 1, y)) {
       const b = bounds(x, y);
 
       ctx.beginPath();
@@ -1704,8 +2623,8 @@ const inset = 6;
         b.right, b.top, b.right + depth, b.top
       );
 
-      side.addColorStop(0, "#55534d");
-      side.addColorStop(1, "#35342f");
+      side.addColorStop(0, concreteShades.sideLight);
+      side.addColorStop(1, concreteShades.sideDark);
 
       ctx.fillStyle = side;
       ctx.fill();
@@ -1716,7 +2635,7 @@ const inset = 6;
   concreteTiles.forEach(key => {
     const [x, y] = key.split(",").map(Number);
 
-    if (!hasTile(x, y + 1)) {
+    if (!hasObject(x, y + 1)) {
       const b = bounds(x, y);
 
       ctx.beginPath();
@@ -1730,8 +2649,8 @@ const inset = 6;
         b.left, b.bottom, b.left, b.bottom + depth
       );
 
-      front.addColorStop(0, "#5b5952");
-      front.addColorStop(1, "#383732");
+      front.addColorStop(0, concreteShades.frontLight);
+      front.addColorStop(1, concreteShades.frontDark);
 
       ctx.fillStyle = front;
       ctx.fill();
@@ -1743,9 +2662,9 @@ const inset = 6;
     0, 0, WORLD_WIDTH, WORLD_HEIGHT
   );
 
-  top.addColorStop(0, "#77756d");
-  top.addColorStop(0.5, "#6c6a63");
-  top.addColorStop(1, "#5d5b55");
+  top.addColorStop(0, concreteShades.topLight);
+  top.addColorStop(0.5, concreteShades.topMiddle);
+  top.addColorStop(1, concreteShades.topDark);
 
   ctx.fillStyle = top;
 
@@ -1759,6 +2678,80 @@ const inset = 6;
       b.right - b.left,
       b.bottom - b.top
     );
+  });
+
+   
+  // =====================================
+  
+  // =====================================
+  
+  // =====================================
+  // UNIFORM CONCRETE GRAIN TEXTURE
+  // =====================================
+
+  concreteTiles.forEach(key => {
+    const [x, y] = key.split(",").map(Number);
+    const b = bounds(x, y);
+
+    ctx.save();
+
+    // Confine grain to the concrete top.
+    ctx.beginPath();
+    ctx.rect(
+      b.left + 1,
+      b.top + 1,
+      b.right - b.left - 2,
+      b.bottom - b.top - 2
+    );
+    ctx.clip();
+
+    // Consistent random generator for each tile.
+    let seed = (x + 1) * 73856093 ^ (y + 1) * 19349663;
+
+    function randomGrain() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    // Divide the surface into small cells.
+    // Each cell receives grain, ensuring uniform coverage.
+    const cellSize = 5;
+
+    for (
+      let gy = b.top + 2;
+      gy < b.bottom - 3;
+      gy += cellSize
+    ) {
+      for (
+        let gx = b.left + 2;
+        gx < b.right - 3;
+        gx += cellSize
+      ) {
+        // Two or three tiny particles per cell.
+        const count = randomGrain() > 0.65 ? 3 : 2;
+
+        for (let i = 0; i < count; i++) {
+          const grainX = gx + randomGrain() * cellSize;
+          const grainY = gy + randomGrain() * cellSize;
+
+          const size = randomGrain() > 0.88 ? 2 : 1;
+
+          const shade = randomGrain();
+
+          if (shade < 0.38) {
+            ctx.fillStyle = "rgba(20,20,20,0.15)";
+          } else if (shade < 0.72) {
+            ctx.fillStyle = "rgba(245,242,232,0.17)";
+          } else {
+            ctx.fillStyle = "rgba(65,65,65,0.10)";
+          }
+
+          ctx.fillRect(grainX, grainY, size, size);
+        }
+      }
+    }
+
+    ctx.restore();
   });
 
   // Restrained highlights along exposed upper edges.
@@ -1783,6 +2776,50 @@ const inset = 6;
 
     ctx.stroke();
   });
+  
+
+  // =====================================
+  // STRONG DARK OUTLINE
+  // =====================================
+
+  ctx.strokeStyle = "#191A19";
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "square";
+
+  concreteTiles.forEach(key => {
+    const [x, y] = key.split(",").map(Number);
+    const b = bounds(x, y);
+
+    ctx.beginPath();
+
+    // Top edge.
+    if (!hasTile(x, y - 1)) {
+      ctx.moveTo(b.left, b.top);
+      ctx.lineTo(b.right, b.top);
+    }
+
+    // Right edge.
+    if (!hasTile(x + 1, y)) {
+      ctx.moveTo(b.right, b.top);
+      ctx.lineTo(b.right, b.bottom);
+    }
+
+    // Bottom edge.
+    if (!hasTile(x, y + 1)) {
+      ctx.moveTo(b.right, b.bottom);
+      ctx.lineTo(b.left, b.bottom);
+    }
+
+    // Left edge.
+    if (!hasTile(x - 1, y)) {
+      ctx.moveTo(b.left, b.bottom);
+      ctx.lineTo(b.left, b.top);
+    }
+
+    ctx.stroke();
+  });
+
 
   ctx.restore();
 }
@@ -1805,6 +2842,7 @@ function drawObstacles() {
     );
   }
 
+
   for (let y = 0; y < WORLD_ROWS; y++) {
     ctx.fillRect(0, y * TILE, TILE, TILE);
 
@@ -1819,48 +2857,78 @@ function drawObstacles() {
   // Continuous concrete formations.
   drawConcreteLayout();
 
-  // Wooden crates — indices 47 to 53.
-  obstacles.slice(47, 54).forEach(([x, y, w, h]) => {
-    drawWoodenCrate(x, y, w, h);
-  });
+  // Individual wooden crates.
+obstacles.woodenIndividuals.forEach(([x, y, w, h]) => {
+  drawWoodenCrate(x, y, w, h);
+});
 
-  // Blue cargo containers — index 54 onward.
-  obstacles.slice(54).forEach(([x, y, w, h]) => {
-    drawCargoContainer(x, y, w, h);
-  });
+// Continuous wooden formations.
+obstacles.woodenFormations.forEach(([x, y, w, h]) => {
+  drawWoodenFormation(x, y, w, h);
+});
+
+// Individual blue cargo containers.
+obstacles.cargoIndividuals.forEach(([x, y, w, h]) => {
+  drawCargoContainer(x, y, w, h);
+});
+
+// Continuous cargo formations.
+obstacles.cargoFormations.forEach(([x, y, w, h]) => {
+  drawCargoFormation(x, y, w, h);
+});
 }
- 
+
+
 function drawVision(guard) {
   if (guard.dead) return;
 
   ctx.save();
 
-  // Clip vision cones to the warehouse boundaries.
-  ctx.beginPath();
-ctx.rect(
-  0,
-  0,
-  WORLD_COLS * TILE,
-  WORLD_ROWS * TILE
-);  ctx.clip();
+  const rayCount = 90;
+  const points = [];
 
-  ctx.translate(guard.x, guard.y);
-  ctx.rotate(guard.angle);
+  // Cast rays across the vision angle.
+  for (let i = 0; i <= rayCount; i++) {
+    const rayAngle =
+      guard.angle -
+      VISION_ANGLE / 2 +
+      (i / rayCount) * VISION_ANGLE;
 
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
+    let distance = VISION_RANGE;
 
-  ctx.arc(
-    0,
-    0,
-    VISION_RANGE,
-    -VISION_ANGLE / 2,
-    VISION_ANGLE / 2
-  );
+    // Stop each ray when it hits an obstacle.
+    for (let d = 4; d <= VISION_RANGE; d += 4) {
+      const checkX =
+        guard.x + Math.cos(rayAngle) * d;
 
-  ctx.closePath();
+      const checkY =
+        guard.y + Math.sin(rayAngle) * d;
+
+      const tileX = Math.floor(checkX / TILE);
+      const tileY = Math.floor(checkY / TILE);
+
+      if (!isWalkable(tileX, tileY)) {
+        distance = d;
+        break;
+      }
+    }
+
+    points.push({
+      x: guard.x + Math.cos(rayAngle) * distance,
+      y: guard.y + Math.sin(rayAngle) * distance
+    });
+  }
 
   const currentlySeesPlayer = guardSeesPlayer(guard);
+
+  ctx.beginPath();
+  ctx.moveTo(guard.x, guard.y);
+
+  for (const point of points) {
+    ctx.lineTo(point.x, point.y);
+  }
+
+  ctx.closePath();
 
   ctx.fillStyle = currentlySeesPlayer
     ? "rgba(255,35,35,0.25)"
@@ -1873,57 +2941,47 @@ ctx.rect(
   ctx.restore();
 }
 
+
+
 function drawGuard(guard) {
   if (guard.dead) return;
 
-  ctx.save();
-  ctx.translate(guard.x, guard.y);
-  ctx.rotate(guard.angle);
+  if (guardSpriteLoaded) {
+    const frameWidth = 256;
+    const frameHeight = 256;
 
-  // Increase character size.
-  ctx.scale(1.1, 1.1);
+    // Determine which direction the guard faces.
+    const dx = Math.cos(guard.angle);
+    const dy = Math.sin(guard.angle);
 
-  // Legs and boots.
-  ctx.strokeStyle = "#202a30";
-  ctx.lineWidth = 7;
-  ctx.lineCap = "round";
+    let directionRow;
 
-  ctx.beginPath();
-  ctx.moveTo(-5, -7);
-  ctx.lineTo(-11, -16);
-  ctx.moveTo(-5, 7);
-  ctx.lineTo(-11, 16);
-  ctx.stroke();
+    if (Math.abs(dx) > Math.abs(dy)) {
+    directionRow = dx > 0 ? 3 : 2;
+    }
+    else {
+      directionRow = dy > 0 ? 1 : 0;
+    }
 
-  // Main body.
-  ctx.fillStyle = "#26323a";
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 14, 17, 0, 0, Math.PI * 2);
-  ctx.fill();
+    // Six walking frames per direction.
+    const frame = guard.isMoving
+  ? Math.floor(Date.now() / 150) % 6
+  : 0;
 
-  // Arms.
-  ctx.strokeStyle = "#c5b49b";
-  ctx.lineWidth = 6;
+    ctx.drawImage(
+      guardSprite,
+      frame * frameWidth,
+      directionRow * frameHeight,
+      frameWidth,
+      frameHeight,
+      guard.x - 39,
+      guard.y - 39,
+      78,
+      78
+    );
+  }
 
-  ctx.beginPath();
-  ctx.moveTo(1, -9);
-  ctx.lineTo(14, -11);
-  ctx.moveTo(1, 9);
-  ctx.lineTo(14, 11);
-  ctx.stroke();
-
-  // Head.
-  ctx.fillStyle = "#c99b75";
-  ctx.beginPath();
-  ctx.arc(12, 0, 9, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Gun.
-  ctx.fillStyle = "#17191b";
-  ctx.fillRect(17, -3.5, 18, 7);
-
-  ctx.restore();
-
+  // Keep the alert indicator.
   if (guard.state === "alert") {
     ctx.fillStyle = "#ff3333";
     ctx.font = "bold 20px Arial";
@@ -1941,26 +2999,33 @@ function drawPlayer() {
     keys.arrowup || keys.arrowdown ||
     keys.arrowleft || keys.arrowright;
 
-  // Sprite sheet: 3 columns × 2 rows.
-  const frameWidth = 512;
-  const frameHeight = 512;
-  const frameCount = 6;
+  // Six frames per direction.
+  const frameWidth = 256;
+  const frameHeight = 256;
 
-  // Cycle through all six frames while moving.
+  // Determine the direction without rotating the artwork.
+  let direction;
+
+  const dx = Math.cos(player.angle);
+  const dy = Math.sin(player.angle);
+
+  if (Math.abs(dx) > Math.abs(dy)) {
+    direction = dx > 0 ? 3 : 2;
+  } else {
+    direction = dy > 0 ? 1 : 0;
+  }
+
+  // Animate the six walking frames.
   const frame = moving
-    ? Math.floor(player.walkTime * 0.8) % frameCount
+    ? Math.floor(player.walkTime * 0.8) % 6
     : 0;
 
-  // Calculate the selected frame's position.
-  const sourceX = (frame % 3) * frameWidth;
-  const sourceY = Math.floor(frame / 3) * frameHeight;
+  // Sprite sheet: 6 columns × 4 rows.
+  const sourceX = frame * frameWidth;
+  const sourceY = direction * frameHeight;
 
   ctx.save();
-
   ctx.translate(player.x, player.y);
-
-  // The sprite faces toward the top of its image.
-  ctx.rotate(player.angle + Math.PI / 2);
 
   // Ground shadow.
   ctx.fillStyle = "rgba(0,0,0,0.25)";
@@ -1968,22 +3033,21 @@ function drawPlayer() {
   ctx.ellipse(0, 9, 19, 9, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Draw the selected character frame.
+  // Draw the selected directional frame.
   ctx.drawImage(
     playerSprite,
     sourceX,
     sourceY,
     frameWidth,
     frameHeight,
-    -29,
-    -31,
-    58,
-    62
+    -35,
+    -37,
+    70,
+    74
   );
 
   ctx.restore();
 }
-
 
 // Draw a narrow yellow route with an arrowhead instead of a circle.
 function drawPathMarker() {
@@ -2094,51 +3158,76 @@ function updateCamera(delta) {
 }
 
 function gameLoop(timestamp) {
-  const delta=Math.min((timestamp-lastTime)/1000||0,0.05);
-  lastTime=timestamp;
+  const delta = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
+  lastTime = timestamp;
 
+  // Update gameplay only after a mission has started.
+  
+if (gameStarted && !gamePaused) {
   updatePlayer(delta);
   updateGuards(delta);
+
+  // Check whether the player has been defeated.
+  if (player.health <= 0) {
+    player.health = 0;
+    gamePaused = true;
+
+    document.getElementById("hud").hidden = true;
+    document.getElementById("pause-button").hidden = true;
+
+    showScreen("failed-screen");
+  }
+
   updateCamera(delta);
+  messageTime = Math.max(0, messageTime - delta);
+}
 
-  messageTime=Math.max(0,messageTime-delta);
 
-  ctx.clearRect(0,0,screenWidth,screenHeight);
+  ctx.clearRect(0, 0, screenWidth, screenHeight);
+
   ctx.save();
-  ctx.translate(-camera.x,-camera.y);
+  ctx.translate(-camera.x, -camera.y);
 
   drawFloor();
-
-  guards.forEach(drawVision);
   drawObstacles();
-  guards.forEach(drawGuard);
-  drawPathMarker();
-  drawPlayer();
+
+  if (gameStarted) {
+    guards.forEach(drawVision);
+    guards.forEach(drawGuard);
+    drawPathMarker();
+    drawPlayer();
+  }
 
   ctx.restore();
 
-  drawHUD();
-  drawMessage();
+  if (gameStarted) {
+    drawHUD();
+    drawMessage();
+  }
 
   requestAnimationFrame(gameLoop);
 }
 
 // Keyboard controls.
-addEventListener("keydown",e=>{
-  const k=e.key.toLowerCase();
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
 
-  if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))
+  if (!gameStarted || gamePaused) return;
+
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
+  }
 
-  keys[k]=true;
+  keys[k] = true;
 });
 
-addEventListener("keyup",e=>{
-  keys[e.key.toLowerCase()]=false;
+addEventListener("keyup", e => {
+  keys[e.key.toLowerCase()] = false;
 });
 
 // Click/tap a guard or a floor location.
 canvas.addEventListener("pointerdown",e=>{
+  if (!gameStarted || gamePaused) return;
   const rect=canvas.getBoundingClientRect();
   const wx=e.clientX-rect.left+camera.x;
   const wy=e.clientY-rect.top+camera.y;
@@ -2172,3 +3261,212 @@ chaseGoalTile = "";
 });
 
 requestAnimationFrame(gameLoop);
+// ===================================
+// ASSASSINATOR MENU NAVIGATION
+// ===================================
+
+function showScreen(screenId) {
+  document.querySelectorAll(".screen").forEach(screen => {
+    screen.hidden = true;
+  });
+
+  const screen = document.getElementById(screenId);
+
+  if (screen) {
+    screen.hidden = false;
+  }
+}
+
+
+function startMission(level) {
+  if (!generateLevelLayout(level)) return;
+
+ currentLevel = level;
+ updateLevelButtons();
+  // Restore the player to the original starting state.
+  Object.assign(
+    player,
+    JSON.parse(JSON.stringify(initialPlayerState))
+  );
+
+  // Place guards on valid tiles for this level.
+ if (!placeGuardsForLevel(level)) return;
+
+ // Reset mission progress.
+ eliminated = 0;
+
+  // Clear movement and targeting.
+  path = [];
+  pathIndex = 0;
+  targetGuard = null;
+  chaseStartTile = "";
+  chaseGoalTile = "";
+
+  // Clear keyboard input.
+  Object.keys(keys).forEach(key => {
+    keys[key] = false;
+  });
+
+  // Start the mission.
+  gameStarted = true;
+  gamePaused = false;
+
+  // Centre the camera on the player.
+  camera.x = Math.max(
+    0,
+    Math.min(player.x - screenWidth / 2, WORLD_WIDTH - screenWidth)
+  );
+
+  camera.y = Math.max(
+    0,
+    Math.min(player.y - screenHeight / 2, WORLD_HEIGHT - screenHeight)
+  );
+
+  // Show the game HUD.
+  document.getElementById("hud").hidden = false;
+  document.getElementById("pause-button").hidden = false;
+
+  // Refresh the counter and health bar.
+  drawHUD();
+
+  // Hide all menus.
+  showScreen("");
+
+  lastTime = performance.now();
+}
+
+
+// PAUSE button.
+document.getElementById("pause-button").addEventListener("click", () => {
+  if (!gameStarted || gamePaused) return;
+
+  gamePaused = true;
+  showScreen("pause-screen");
+});
+
+// PAUSE SCREEN buttons.
+document.getElementById("pause-screen").addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  const label = button.textContent.trim().toUpperCase();
+
+  // Resume the current mission.
+  if (label === "RESUME") {
+    gamePaused = false;
+    showScreen("");
+    lastTime = performance.now();
+  }
+
+  // Restart the current mission.
+  if (label === "RETRY") {
+    startMission(currentLevel);
+  }
+});
+// Mission Failed screen buttons.
+document.getElementById("failed-retry-button").addEventListener("click", () => {
+  startMission(currentLevel);
+});
+
+
+// Main menu buttons.
+const menuButtons = document.querySelectorAll("#main-menu button");
+
+menuButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    const label = button.textContent.trim().toUpperCase();
+
+    if (label.includes("PLAY")) {
+      showScreen("level-screen");
+    }
+
+    if (label.includes("HOW TO PLAY")) {
+      showScreen("how-to-screen");
+    }
+
+    if (label.includes("SETTINGS")) {
+      showScreen("settings-screen");
+    }
+  });
+});
+
+
+ // Level selection.
+document.getElementById("level-grid").addEventListener("click", event => {
+  const button = event.target.closest(".level-button");
+
+  if (!button || button.disabled) return;
+
+  const level = Number(button.dataset.level);
+
+  if (level <= highestUnlockedLevel) {
+    startMission(level);
+  }
+});
+
+
+function updateLevelButtons() {
+  document.querySelectorAll(".level-button").forEach(button => {
+    const level = Number(button.dataset.level);
+
+    button.disabled = level > highestUnlockedLevel;
+    button.classList.toggle(
+      "unlocked",
+      level <= highestUnlockedLevel
+    );
+  });
+}
+
+// NEXT LEVEL button.
+document.getElementById("next-level-button").addEventListener("click", () => {
+  if (currentLevel < 10) {
+    const nextLevel = currentLevel + 1;
+
+    highestUnlockedLevel = Math.max(
+      highestUnlockedLevel,
+      nextLevel
+    );
+
+    localStorage.setItem(
+      "assassinatorUnlockedLevel",
+      highestUnlockedLevel
+    );
+
+    updateLevelButtons();
+    startMission(nextLevel);
+  } else {
+    updateLevelButtons();
+    showScreen("main-menu");
+    gameStarted = false;
+    gamePaused = false;
+    document.getElementById("hud").hidden = true;
+  }
+});
+
+// Back buttons on the information screens.
+document.querySelectorAll(".screen button").forEach(button => {
+  button.addEventListener("click", () => {
+    const label = button.textContent.trim().toUpperCase();
+
+    if (label === "BACK" || label === "MAIN MENU") {
+  gameStarted = false;
+  gamePaused = false;
+  document.getElementById("hud").hidden = true;
+  document.getElementById("pause-button").hidden = true;
+  showScreen("main-menu");
+}
+  });
+});
+
+// Start the game with the main menu visible.
+gameStarted = false;
+gamePaused = false;
+
+document.getElementById("hud").hidden = true;
+document.getElementById("pause-button").hidden = true;
+
+updateLevelButtons();
+
+generateLevelLayout(1);
+
+showScreen("main-menu");
