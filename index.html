@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,17 +7,147 @@
   <title>ASSASSINATOR</title>
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
+
   <div id="game-container">
+
+    <!-- GAME CANVAS -->
     <canvas id="gameCanvas"></canvas>
 
-    <div id="hud">
-      <div id="target-counter">🎯 0 / 4</div>
-      <div id="health-container">
-        <div id="health-bar"></div>
+    <!-- GAME HUD -->
+    <div id="hud" hidden>
+  <div id="target-counter">🎯 0 / 4</div>
+
+  <div id="health-container">
+    <div id="health-bar"></div>
+  </div>
+</div>
+
+<button id="pause-button" hidden>Ⅱ</button>
+
+    <!-- MAIN MENU -->
+    <section id="main-menu" class="screen">
+      <div class="menu-content">
+        <h1>ASSASSINATOR</h1>
+        <p class="tagline">SILENT STEPS. DEADLY PRECISION.</p>
+
+        <div class="menu-buttons">
+          <button id="play-button">PLAY</button>
+          <button id="how-to-button">HOW TO PLAY</button>
+          <button id="settings-button">SETTINGS</button>
+        </div>
       </div>
+    </section>
+
+    
+<!-- LEVEL SELECTION -->
+<section id="level-screen" class="screen" hidden>
+  <div class="panel">
+    <h2>SELECT YOUR MISSION</h2>
+    <p>Choose your next assignment.</p>
+
+    <div id="level-grid">
+      <button class="level-button unlocked" data-level="1">LEVEL 01</button>
+      <button class="level-button" data-level="2" disabled>LEVEL 02</button>
+      <button class="level-button" data-level="3" disabled>LEVEL 03</button>
+      <button class="level-button" data-level="4" disabled>LEVEL 04</button>
+      <button class="level-button" data-level="5" disabled>LEVEL 05</button>
+      <button class="level-button" data-level="6" disabled>LEVEL 06</button>
+      <button class="level-button" data-level="7" disabled>LEVEL 07</button>
+      <button class="level-button" data-level="8" disabled>LEVEL 08</button>
+      <button class="level-button" data-level="9" disabled>LEVEL 09</button>
+      <button class="level-button" data-level="10" disabled>LEVEL 10</button>
     </div>
+
+    <button class="back-button" data-back="main-menu">BACK</button>
+  </div>
+</section>
+
+
+    <!-- HOW TO PLAY -->
+    <section id="how-to-screen" class="screen" hidden>
+      <div class="panel">
+        <h2>HOW TO PLAY</h2>
+
+        <h3>YOUR MISSION</h3>
+        <p>Eliminate all guards while avoiding their vision.</p>
+        <p>Use warehouse obstacles as cover and plan your movements carefully.</p>
+
+        <h3>CONTROLS</h3>
+        <p><strong>WASD / Arrow keys:</strong> Move</p>
+        <p><strong>Mouse click:</strong> Move towards a location</p>
+        <p><strong>Touchscreen:</strong> Tap a location to move</p>
+        <p><strong>Tap a guard:</strong> Chase and assassinate</p>
+
+        <button class="back-button" data-back="main-menu">
+          BACK
+        </button>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="settings-screen" class="screen" hidden>
+      <div class="panel">
+        <h2>SETTINGS</h2>
+
+        <label for="assassin-name">ASSASSIN NAME</label>
+        <input
+          type="text"
+          id="assassin-name"
+          placeholder="Enter your assassin name"
+          maxlength="20"
+        >
+
+        <div class="setting-row">
+          <span>Music</span>
+          <button id="music-toggle" class="toggle-button">ON</button>
+        </div>
+
+        <div class="setting-row">
+          <span>Sound Effects</span>
+          <button id="sound-toggle" class="toggle-button">ON</button>
+        </div>
+
+        <button class="back-button" data-back="main-menu">
+          BACK
+        </button>
+      </div>
+    </section>
+
+    <!-- PAUSE MENU -->
+    <section id="pause-screen" class="screen" hidden>
+      <div class="panel">
+        <h2>MISSION PAUSED</h2>
+        <button id="resume-button">RESUME</button>
+        <button id="retry-button">RETRY</button>
+        <button id="pause-home-button">MAIN MENU</button>
+      </div>
+    </section>
+
+    <!-- MISSION COMPLETED -->
+    <section id="completed-screen" class="screen" hidden>
+      <div class="panel">
+        <h2>MISSION COMPLETED</h2>
+        <p>All guards eliminated.</p>
+        <button id="next-level-button">NEXT LEVEL</button>
+        <button id="completed-home-button">MAIN MENU</button>
+      </div>
+    </section>
+
+    <!-- MISSION FAILED -->
+    <section id="failed-screen" class="screen" hidden>
+      <div class="panel">
+        <h2>MISSION FAILED</h2>
+        <p>Your mission has ended.</p>
+        <button id="failed-retry-button">RETRY</button>
+        <button id="failed-home-button">MAIN MENU</button>
+      </div>
+    </section>
+
   </div>
 
-<script src="js/game.js"></script></body>
+  <script src="js/game.js"></script>
+
+</body>
 </html>
