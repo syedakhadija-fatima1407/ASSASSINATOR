@@ -21,6 +21,10 @@ const gunshotSound = new Audio("assets/audio/gunshot.wav");
 gunshotSound.volume = 0.75;
 gunshotSound.preload = "auto";
 
+const stabSound = new Audio("assets/audio/stab.wav");
+stabSound.volume = 0.85;
+stabSound.preload = "auto";
+
 let audioStarted = false;
 
 function startGameAudio() {
@@ -56,8 +60,8 @@ playerSprite.onerror = () => {
   console.error("Could not load directional player sprite.");
 };
 
-let screenWidth = innerWidth;
-let screenHeight = innerHeight;
+let screenWidth = 720;
+let screenHeight = 827;
 
 // ASSASSINATOR GUARD WALK SPRITE
 const guardSprite = new Image();
@@ -75,16 +79,25 @@ guardSprite.onerror = () => {
   console.error("Could not load guard sprite.");
 };
 
+
 function resizeCanvas() {
-  const dpr = devicePixelRatio || 1;
-  screenWidth = innerWidth;
-  screenHeight = innerHeight;
-  canvas.width = screenWidth * dpr;
-  canvas.height = screenHeight * dpr;
+  const dpr = window.devicePixelRatio || 1;
+
+  const rect = canvas.parentElement.getBoundingClientRect();
+
+  screenWidth = rect.width;
+  screenHeight = rect.height;
+
+  canvas.width = Math.round(screenWidth * dpr);
+  canvas.height = Math.round(screenHeight * dpr);
+
   canvas.style.width = screenWidth + "px";
   canvas.style.height = screenHeight + "px";
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+
+
 addEventListener("resize", resizeCanvas);
 resizeCanvas();
 
@@ -557,6 +570,13 @@ let targetGuard = null;
 let chaseStartTile = "";
 let chaseGoalTile = "";
 let eliminated = 0;
+const bloodStains = [];
+// KEY COLLECTION SYSTEM
+let missionKey = null;
+let keyCollected = false;
+
+let keyNotificationTime = 0;
+let keyNotificationY = -70;
 let lastTime = 0;
 // MENU AND GAME STATE
 let gameStarted = false;
@@ -604,6 +624,83 @@ function nearestWalkableTile(col, row) {
   }
   return null;
 }
+
+function placeMissionKey() {
+  missionKey = null;
+  keyCollected = false;
+
+  // Level 10 does not require a key.
+  if (currentLevel === 10) return;
+
+  const candidates = [];
+
+  const startX = Math.floor(player.x / TILE);
+  const startY = Math.floor(player.y / TILE);
+
+  // Find every walkable tile connected to the player.
+const reachable = new Set();
+const queue = [{ x: startX, y: startY }];
+
+reachable.add(`${startX},${startY}`);
+
+for (let i = 0; i < queue.length; i++) {
+  const current = queue[i];
+
+  for (const [dx, dy] of directions) {
+    const x = current.x + dx;
+    const y = current.y + dy;
+    const key = `${x},${y}`;
+
+    if (!isWalkable(x, y) || reachable.has(key)) continue;
+
+    reachable.add(key);
+    queue.push({ x, y });
+  }
+}
+
+  for (let y = 1; y < WORLD_ROWS - 1; y++) {
+    for (let x = 1; x < WORLD_COLS - 1; x++) {
+
+      if (!isWalkable(x, y)) continue;
+      if (!reachable.has(`${x},${y}`)) continue;
+
+      // Keep the key away from the player's starting area.
+      const distance = Math.hypot(
+        x - startX,
+        y - startY
+      );
+
+      if (distance < 5) continue;
+
+      // Avoid placing the key directly beside a guard.
+      const nearGuard = guards.some(guard =>
+        Math.hypot(
+          x - Math.floor(guard.x / TILE),
+          y - Math.floor(guard.y / TILE)
+        ) < 3
+      );
+
+      if (nearGuard) continue;
+
+      candidates.push({ x, y });
+    }
+  }
+
+  if (candidates.length === 0) {
+    console.error("No valid key position found for level", currentLevel);
+    return;
+  }
+
+  const chosen =
+    candidates[Math.floor(Math.random() * candidates.length)];
+
+  missionKey = {
+    x: (chosen.x + 0.5) * TILE,
+    y: (chosen.y + 0.5) * TILE,
+    collected: false
+  };
+}
+
 
 function clearLine(x1, y1, x2, y2) {
   const distance = Math.hypot(x2 - x1, y2 - y1);
@@ -748,6 +845,10 @@ patrolSpeed: 22 + Math.random() * 6,
     patrolPath: [],
     patrolPathIndex: 0,
     patrolTarget: null,
+    
+    // Patrol obstruction handling.
+     blockedTimer: 0,
+    isBlocked: false,
 
     // Different starting delay for every guard.
     patrolPause: Math.random() * 2,
@@ -768,8 +869,17 @@ isMoving: false,
     lastSeenY: y * TILE + TILE / 2,
     searchTimer: 0,
     searchPath: [],
-    searchPathIndex: 0
-  };
+searchPathIndex: 0,
+
+// Coordinated investigation system.
+investigationPhase: null,
+investigationTimer: 0,
+investigationCenterX: 0,
+investigationCenterY: 0,
+investigationPoints: [],
+investigationPointIndex: 0,
+investigationSlotIndex: 0  
+};
 }
 
 
@@ -1191,19 +1301,33 @@ function updateGuards(delta) {
   );
 
   if (guard.shotCooldown <= 0) {
-    player.health = Math.max(
-      0,
-      player.health - 8
-    );
 
-    gunshotSound.currentTime = 0;
-    gunshotSound.play().catch(() => {});
+let bulletDamage;
+let shootingInterval;
 
-    guard.shotCooldown = 1.2;
-    showMessage("You've been hit!");
-  }
+if (currentLevel <= 5) {
+  bulletDamage = 20;
+  shootingInterval = 1.2;
+}
+else {
+  bulletDamage = 25;
+  shootingInterval = 0.8;
+}
 
-  continue;
+  player.health = Math.max(
+    0,
+    player.health - bulletDamage
+  );
+
+  gunshotSound.currentTime = 0;
+  gunshotSound.play().catch(() => {});
+  guard.muzzleFlashUntil = Date.now() + 120;
+
+  guard.shotCooldown = shootingInterval;
+  showMessage("You've been hit!");
+}
+
+continue;
 }
 
     // =====================================
@@ -1239,6 +1363,146 @@ function updateGuards(delta) {
     }
 
     // =====================================
+// COORDINATED INVESTIGATION
+// =====================================
+   if (
+  guard.state === "search" &&
+  guard.investigationPhase
+) {
+  // APPROACH: Move to the assigned gathering position.
+  if (guard.investigationPhase === "approach") {
+    if (guard.searchPathIndex < guard.searchPath.length) {
+      const waypoint = guard.searchPath[guard.searchPathIndex];
+
+      const dx = waypoint.x - guard.x;
+      const dy = waypoint.y - guard.y;
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < 5) {
+        guard.searchPathIndex++;
+      } else {
+        const step = Math.min(guard.speed * delta, distance);
+        const nextX = guard.x + (dx / distance) * step;
+        const nextY = guard.y + (dy / distance) * step;
+
+        const blocked = guards.some(other =>
+          other !== guard &&
+          !other.dead &&
+          Math.hypot(nextX - other.x, nextY - other.y) < 40
+        );
+
+        if (!blocked) {
+          guard.x = nextX;
+          guard.y = nextY;
+          guard.angle = Math.atan2(dy, dx);
+          guard.isMoving = true;
+        }
+      }
+    } else {
+      guard.investigationPhase = "gather";
+      guard.investigationTimer = 2;
+      guard.lookAroundTime = 0;
+      guard.pauseFacingAngle = guard.angle;
+    }
+
+    continue;
+  }
+
+  // GATHER: Stay near the assassination spot for 2 seconds.
+  if (guard.investigationPhase === "gather") {
+    guard.investigationTimer -= delta;
+    guard.lookAroundTime += delta;
+
+    guard.angle =
+      guard.pauseFacingAngle +
+      Math.sin(guard.lookAroundTime * 3) * 0.35;
+
+    if (guard.investigationTimer <= 0) {
+      guard.investigationPhase = "spread";
+      guard.investigationTimer = 2.5;
+
+      const angle =
+        guard.investigationSlotIndex * (Math.PI * 2 / 8);
+
+      const spreadX =
+        guard.investigationCenterX + Math.cos(angle) * TILE * 1.5;
+
+      const spreadY =
+        guard.investigationCenterY + Math.sin(angle) * TILE * 1.5;
+
+      guard.investigationPoints = findPath(
+        {
+          x: Math.floor(guard.x / TILE),
+          y: Math.floor(guard.y / TILE)
+        },
+        {
+          x: Math.floor(spreadX / TILE),
+          y: Math.floor(spreadY / TILE)
+        },
+        false
+      );
+
+      guard.investigationPointIndex = 0;
+    }
+
+    continue;
+  }
+
+  // SPREAD: Move outward and search the area.
+  if (guard.investigationPhase === "spread") {
+    if (
+      guard.investigationPointIndex <
+      guard.investigationPoints.length
+    ) {
+      const waypoint =
+        guard.investigationPoints[guard.investigationPointIndex];
+
+      const dx = waypoint.x - guard.x;
+      const dy = waypoint.y - guard.y;
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < 5) {
+        guard.investigationPointIndex++;
+      } else {
+        const step = Math.min(guard.patrolSpeed * delta, distance);
+        const nextX = guard.x + (dx / distance) * step;
+        const nextY = guard.y + (dy / distance) * step;
+
+        const blocked = guards.some(other =>
+          other !== guard &&
+          !other.dead &&
+          Math.hypot(nextX - other.x, nextY - other.y) < 40
+        );
+
+        if (!blocked) {
+          guard.x = nextX;
+          guard.y = nextY;
+          guard.angle = Math.atan2(dy, dx);
+          guard.isMoving = true;
+        }
+      }
+    }
+
+    guard.investigationTimer -= delta;
+
+    if (guard.investigationTimer <= 0) {
+      guard.state = "patrol";
+      guard.investigationPhase = null;
+      guard.investigationPoints = [];
+      guard.searchPath = [];
+      guard.searchPathIndex = 0;
+      guard.patrolTarget = null;
+      guard.patrolPath = [];
+      guard.patrolPathIndex = 0;
+      guard.patrolPause = 0.8;
+      guard.suspicion = 0;
+    }
+
+    continue;
+  }
+}
+
+    // =====================================
     // SEARCH AND INVESTIGATE
     // =====================================
     if (guard.state === "search") {
@@ -1269,7 +1533,7 @@ function updateGuards(delta) {
       } else {
         // Reached the last known position: look around briefly.
         if (guard.searchTimer < 0) {
-          guard.searchTimer = 1.5;
+          guard.searchTimer = 2.5;
           guard.lookAroundTime = 0;
           guard.pauseFacingAngle = guard.angle;
         }
@@ -1288,6 +1552,9 @@ function updateGuards(delta) {
 ) {
   guard.state = "patrol";
   guard.suspicion = 0;
+  
+  guard.blockedTimer = 0;
+  guard.isBlocked = false;
 
   guard.searchPath = [];
   guard.searchPathIndex = 0;
@@ -1380,27 +1647,30 @@ function updateGuards(delta) {
       ) < 40;
     });
 
-    if (blockedByGuard) {
-      const currentTile = {
-        x: Math.floor(guard.x / TILE),
-        y: Math.floor(guard.y / TILE)
-      };
+    
+if (blockedByGuard) {
+  guard.isBlocked = true;
+  guard.blockedTimer += delta;
 
-      const newPath = findPath(
-        currentTile,
-        guard.patrolTarget,
-        false,
-        true,
-        guard
-      );
+  // Wait for 0.3 seconds before choosing another route.
+  if (guard.blockedTimer >= 0.3) {
+    const foundNewRoute = choosePatrolDestination(guard);
 
-      if (newPath.length > 0) {
-        guard.patrolPath = newPath;
-        guard.patrolPathIndex = 0;
-      }
-
-      continue;
+    if (!foundNewRoute) {
+      // Try again after another short wait.
+      guard.blockedTimer = 0;
+    } else {
+      guard.blockedTimer = 0;
     }
+  }
+
+  continue;
+}
+
+// Guard is no longer blocked.
+guard.isBlocked = false;
+guard.blockedTimer = 0;
+
 
     guard.x = nextX;
     guard.y = nextY;
@@ -1544,12 +1814,171 @@ function updatePlayer(delta) {
 }
 
 
+
+function checkMissionCompletion() {
+  const allGuardsEliminated = eliminated >= guards.length;
+
+  const keyRequirementMet =
+    currentLevel === 10 || keyCollected;
+
+  if (allGuardsEliminated && keyRequirementMet) {
+
+    // Unlock the next level immediately.
+    if (currentLevel < 10) {
+      highestUnlockedLevel = Math.max(
+        highestUnlockedLevel,
+        currentLevel + 1
+      );
+
+      localStorage.setItem(
+        "assassinatorUnlockedLevel",
+        highestUnlockedLevel
+      );
+
+      updateLevelButtons();
+    }
+
+    gamePaused = true;
+    document.getElementById("hud").hidden = true;
+    showScreen("completed-screen");
+  }
+}
+
+function alertNearbyGuards(eliminatedGuard) {
+  const investigationX = eliminatedGuard.x;
+  const investigationY = eliminatedGuard.y;
+
+  const alertRadius = TILE * 5;
+
+  // Collect nearby guards.
+  const nearbyGuards = guards
+    .filter(other => {
+      if (other.dead || other === eliminatedGuard) return false;
+
+      return Math.hypot(
+        other.x - investigationX,
+        other.y - investigationY
+      ) <= alertRadius;
+    })
+    .sort((a, b) => {
+      const da = Math.hypot(
+        a.x - investigationX,
+        a.y - investigationY
+      );
+
+      const db = Math.hypot(
+        b.x - investigationX,
+        b.y - investigationY
+      );
+
+      return da - db;
+    });
+
+  // Create separate gathering positions around the spot.
+  const centerTileX = Math.floor(investigationX / TILE);
+  const centerTileY = Math.floor(investigationY / TILE);
+
+  const offsets = [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+    [-1, -1]
+  ];
+
+  const gatheringPoints = offsets
+    .map(([dx, dy]) => ({
+      x: centerTileX + dx,
+      y: centerTileY + dy
+    }))
+    .filter(point => isWalkable(point.x, point.y));
+
+  const usedPoints = [];
+
+  for (const guard of nearbyGuards) {
+    // Find a separate reachable position for this guard.
+    let selectedPoint = null;
+    let selectedPath = null;
+
+    for (const point of gatheringPoints) {
+      const alreadyUsed = usedPoints.some(
+        used => used.x === point.x && used.y === point.y
+      );
+
+      if (alreadyUsed) continue;
+
+      const path = findPath(
+        {
+          x: Math.floor(guard.x / TILE),
+          y: Math.floor(guard.y / TILE)
+        },
+        point,
+        false
+      );
+
+      if (path.length > 0) {
+        selectedPoint = point;
+        selectedPath = path;
+        break;
+      }
+    }
+
+    if (!selectedPoint) continue;
+
+    usedPoints.push(selectedPoint);
+    guard.investigationSlotIndex = usedPoints.length - 1;
+
+    guard.state = "search";
+    guard.alertIndicatorUntil = Date.now() + 1000;
+
+    guard.lastSeenX = investigationX;
+    guard.lastSeenY = investigationY;
+
+    guard.searchPath = selectedPath;
+    guard.searchPathIndex = 0;
+    guard.searchTimer = -1;
+
+    guard.investigationPhase = "approach";
+    guard.investigationTimer = 0;
+    guard.investigationCenterX = investigationX;
+    guard.investigationCenterY = investigationY;
+    guard.investigationPoints = [];
+    guard.investigationPointIndex = 0;
+
+    guard.chasePath = [];
+    guard.chasePathIndex = 0;
+    guard.chaseTargetTile = null;
+
+    guard.patrolTarget = null;
+    guard.patrolPath = [];
+    guard.patrolPathIndex = 0;
+
+    guard.lookAroundTime = 0;
+  }
+}
+
 function assassinateGuard(guard) {
   if (!guard || guard.dead) return;
+
+    // Play the stabbing sound.
+  stabSound.currentTime = 0;
+  stabSound.play().catch(() => {});
 
   // Stop the assassin at the guard's exact position.
   player.x = guard.x;
   player.y = guard.y;
+
+  // Leave one blood stain where the guard was eliminated.
+  bloodStains.push({
+    x: guard.x,
+    y: guard.y
+  });
+
+  // Alert nearby guards about the assassination.
+  alertNearbyGuards(guard);
 
   // Eliminate the guard.
   guard.dead = true;
@@ -1569,15 +1998,9 @@ function assassinateGuard(guard) {
   document.getElementById("target-counter").textContent =
     `🎯 ${eliminated} / ${guards.length}`;
 
-  // Check whether all guards have been eliminated.
-  if (eliminated >= guards.length) {
-    gamePaused = true;
-    document.getElementById("hud").hidden = true;
-    showScreen("completed-screen");
-  }
+  // Check whether both mission objectives are complete.
+    checkMissionCompletion();
 }
-
-
 
 function movePlayer(dx, dy, delta) {
   const amount = player.speed * delta;
@@ -1600,6 +2023,25 @@ function movePlayer(dx, dy, delta) {
 
   // Walking animation timer.
   player.walkTime += delta * 10;
+
+  // Collect the mission key when the player reaches it.
+  if (missionKey && !missionKey.collected) {
+    const keyDistance = Math.hypot(
+      missionKey.x - player.x,
+      missionKey.y - player.y
+    );
+
+    if (keyDistance <= 28) {
+      missionKey.collected = true;
+      keyCollected = true;
+
+      // Start the key collection notification.
+      keyNotificationTime = Date.now() + 2200;
+      keyNotificationY = -70;
+      checkMissionCompletion();
+    }
+  }
+
 
   // Check whether the assassin has reached a guard.
   for (const guard of guards) {
@@ -2878,6 +3320,87 @@ obstacles.cargoFormations.forEach(([x, y, w, h]) => {
 });
 }
 
+function drawBloodStains() {
+  for (const stain of bloodStains) {
+    const x = stain.x;
+    const y = stain.y;
+
+    ctx.save();
+
+    // Soft, dark crimson stain.
+    ctx.fillStyle = "rgba(75, 12, 18, 0.48)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, 19, 12, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Uneven outer edges for a natural shape.
+    ctx.fillStyle = "rgba(95, 15, 22, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(x - 4, y + 2, 23, 9, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // A few tiny droplets.
+    ctx.fillStyle = "rgba(75, 12, 18, 0.42)";
+    ctx.beginPath();
+    ctx.arc(x + 22, y - 8, 2, 0, Math.PI * 2);
+    ctx.arc(x - 19, y + 10, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+function drawMissionKey() {
+  if (!missionKey || missionKey.collected) return;
+
+  const x = missionKey.x;
+  const y = missionKey.y;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-Math.PI / 4);
+
+  // Soft golden glow.
+  ctx.shadowColor = "#ffd447";
+  ctx.shadowBlur = 9;
+
+  // Key shaft.
+  ctx.strokeStyle = "#e5ad27";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(0, 5);
+  ctx.lineTo(0, 22);
+  ctx.stroke();
+
+  // Key head.
+  ctx.fillStyle = "#ffd34e";
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Centre hole.
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#aaa9a0";
+  ctx.beginPath();
+  ctx.arc(0, 0, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Small teeth.
+  ctx.strokeStyle = "#e5ad27";
+  ctx.lineWidth = 4;
+
+  ctx.beginPath();
+  ctx.moveTo(0, 14);
+  ctx.lineTo(7, 14);
+  ctx.moveTo(0, 19);
+  ctx.lineTo(6, 19);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 
 function drawVision(guard) {
   if (guard.dead) return;
@@ -2981,14 +3504,71 @@ function drawGuard(guard) {
     );
   }
 
-  // Keep the alert indicator.
-  if (guard.state === "alert") {
-    ctx.fillStyle = "#ff3333";
-    ctx.font = "bold 20px Arial";
-    ctx.fillText("!", guard.x - 4, guard.y - 32);
-  }
+  // Bright muzzle flash when the guard fires.
+
+
+if (guard.muzzleFlashUntil > Date.now()) {
+  const flashX = guard.x + Math.cos(guard.angle) * 27;
+  const flashY = guard.y + Math.sin(guard.angle) * 27;
+
+  ctx.save();
+
+  ctx.globalAlpha = 0.95;
+
+  // Small orange outer flash.
+  ctx.fillStyle = "#ff8c00";
+  ctx.shadowColor = "#ff9d00";
+  ctx.shadowBlur = 10;
+
+  ctx.beginPath();
+  ctx.arc(flashX, flashY, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bright yellow-white centre.
+  ctx.fillStyle = "#fff4a3";
+  ctx.shadowColor = "#ffffff";
+  ctx.shadowBlur = 7;
+
+  ctx.beginPath();
+  ctx.arc(flashX, flashY, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Short directional flash extending from the gun.
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = "#ffe5a0";
+
+  ctx.beginPath();
+  ctx.moveTo(flashX, flashY);
+  ctx.lineTo(
+    flashX + Math.cos(guard.angle) * 9 - Math.sin(guard.angle) * 2,
+    flashY + Math.sin(guard.angle) * 9 + Math.cos(guard.angle) * 2
+  );
+  ctx.lineTo(
+    flashX + Math.cos(guard.angle) * 9 + Math.sin(guard.angle) * 2,
+    flashY + Math.sin(guard.angle) * 9 - Math.cos(guard.angle) * 2
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
 }
 
+// Keep the alert indicator.
+// Red alert indicator for nearby guards.
+if (guard.alertIndicatorUntil > Date.now()) {
+  ctx.save();
+
+  ctx.fillStyle = "#ff2222";
+  ctx.font = "bold 23px Arial";
+  ctx.textAlign = "center";
+  ctx.shadowColor = "#ff0000";
+  ctx.shadowBlur = 7;
+
+  ctx.fillText("!", guard.x, guard.y - 32);
+
+  ctx.restore();
+}
+}
 
 function drawPlayer() {
   if (!playerSpriteLoaded) return;
@@ -3128,16 +3708,72 @@ function drawHUD() {
     (player.health/player.maxHealth*100)+"%";
 }
 
-function drawMessage() {
-  if(messageTime<=0) return;
 
+function drawMessage() {
   ctx.save();
-  ctx.font="bold 18px Arial";
-  ctx.textAlign="center";
-  ctx.fillStyle="white";
-  ctx.fillText(message,screenWidth/2,screenHeight-35);
+
+  // Existing gameplay message at the bottom.
+  if (messageTime > 0) {
+    ctx.font = "bold 18px Arial";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "white";
+    ctx.fillText(message, screenWidth / 2, screenHeight - 35);
+  }
+
+  // KEY COLLECTED notification at the top.
+  if (keyNotificationTime > Date.now()) {
+    const remaining = keyNotificationTime - Date.now();
+    const elapsed = 2200 - remaining;
+
+    let progress;
+
+    if (elapsed < 250) {
+      progress = elapsed / 250;
+    } else if (remaining < 600) {
+      progress = remaining / 600;
+    } else {
+      progress = 1;
+    }
+
+    // Smooth sliding animation.
+    progress = Math.max(0, Math.min(1, progress));
+    const smooth = progress * progress * (3 - 2 * progress);
+
+    keyNotificationY = -55 + smooth * 73;
+
+    const centerX = screenWidth / 2;
+
+    ctx.globalAlpha = smooth;
+    ctx.fillStyle = "rgba(35, 48, 43, 0.95)";
+    ctx.strokeStyle = "#e5ad27";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.roundRect(
+      centerX - 105,
+      keyNotificationY,
+      210,
+      42,
+      10
+    );
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = "bold 17px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffd34e";
+
+    ctx.fillText(
+      "KEY COLLECTED!",
+      centerX,
+      keyNotificationY + 21
+    );
+  }
+
   ctx.restore();
 }
+
 
 function updateCamera(delta) {
   const targetX = player.x - screenWidth / 2;
@@ -3189,7 +3825,9 @@ if (gameStarted && !gamePaused) {
   ctx.translate(-camera.x, -camera.y);
 
   drawFloor();
-  drawObstacles();
+drawBloodStains();
+drawMissionKey();
+drawObstacles();
 
   if (gameStarted) {
     guards.forEach(drawVision);
@@ -3280,6 +3918,7 @@ function showScreen(screenId) {
 
 function startMission(level) {
   if (!generateLevelLayout(level)) return;
+  bloodStains.length = 0;
 
  currentLevel = level;
  updateLevelButtons();
@@ -3291,6 +3930,12 @@ function startMission(level) {
 
   // Place guards on valid tiles for this level.
  if (!placeGuardsForLevel(level)) return;
+ // Generate a fresh key for this level.
+placeMissionKey();
+
+// Reset the key notification.
+keyNotificationTime = 0;
+keyNotificationY = -70;
 
  // Reset mission progress.
  eliminated = 0;
@@ -3420,20 +4065,7 @@ function updateLevelButtons() {
 // NEXT LEVEL button.
 document.getElementById("next-level-button").addEventListener("click", () => {
   if (currentLevel < 10) {
-    const nextLevel = currentLevel + 1;
-
-    highestUnlockedLevel = Math.max(
-      highestUnlockedLevel,
-      nextLevel
-    );
-
-    localStorage.setItem(
-      "assassinatorUnlockedLevel",
-      highestUnlockedLevel
-    );
-
-    updateLevelButtons();
-    startMission(nextLevel);
+    startMission(currentLevel + 1);
   } else {
     updateLevelButtons();
     showScreen("main-menu");
@@ -3442,6 +4074,7 @@ document.getElementById("next-level-button").addEventListener("click", () => {
     document.getElementById("hud").hidden = true;
   }
 });
+
 
 // Back buttons on the information screens.
 document.querySelectorAll(".screen button").forEach(button => {
